@@ -71,6 +71,8 @@ def drawn_size(part: float, fit: str, kind: str = "hole", direction: str = "flat
     if calibration:
         rows = [r for r in calibration["features"] if r["kind"] == kind and r["direction"] == direction]
         name = f"{calibration['printer']} {calibration['filament']}"
+        if not rows and fit == "loose":  # clearance holes can live with a guess, as long as it is labelled
+            return drawn_size(part, fit, kind, direction)
         if not rows:
             raise FitError(f"no {direction} {kind} has been measured for {name}")
         few = [r for r in rows if r["repeats"] < MIN_REPEATS]

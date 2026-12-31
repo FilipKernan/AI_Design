@@ -35,6 +35,8 @@ Each feature is labelled with its nominal size and how much was added to it. Fil
 - there are fewer than three repeats
 - the size is more than 0.5 mm outside what you tested
 
+A loose hole in a direction you haven't tested is the one exception: it returns a labelled guess.
+
 Without a calibration it still answers, but marks the result `"calibrated": false`. **Those are guesses.**
 The gaps in `packages/fits/src/fits/data/fits.yaml` are starting guesses too.
 
