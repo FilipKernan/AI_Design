@@ -60,7 +60,9 @@ def test_too_few_repeats_or_missing_direction_is_refused(tmp_path):
     with pytest.raises(FitError, match="3 are needed"):
         drawn_size(22, "loose", calibration=_calibration(tmp_path, repeats=2))
     with pytest.raises(FitError, match="no upright hole"):
-        drawn_size(22, "loose", direction="upright", calibration=_calibration(tmp_path))
+        drawn_size(22, "snug", direction="upright", calibration=_calibration(tmp_path))
+    guess = drawn_size(4, "loose", direction="upright", calibration=_calibration(tmp_path))
+    assert not guess.calibrated
 
 
 def test_error_is_interpolated_between_sizes(tmp_path):

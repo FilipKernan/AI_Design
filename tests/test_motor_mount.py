@@ -43,6 +43,14 @@ def test_impossible_dimensions_are_refused(change):
         build(replace(BASE, **change))
 
 
+def test_mount_builds_after_a_flat_only_first_coupon():
+    cal = {"printer": "p1p", "filament": "petg", "features": [
+        dict(direction="flat", kind="hole", size=s, error=0.1, spread=0.03, repeats=3) for s in (3.0, 22.0)]}
+    _, holes = build(BASE, cal)
+    assert holes["motor_screw"].calibrated and holes["motor_screw"].drawn == pytest.approx(3.5)
+    assert not holes["base_screw"].calibrated
+
+
 def test_misspelled_parameter_is_refused(tmp_path):
     p = tmp_path / "m.yaml"
     p.write_text("plait: 5")
