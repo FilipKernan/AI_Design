@@ -1,0 +1,12 @@
+# NEMA 17 mount, in mm. Check motor_* against your motor with calipers before printing.
+printer: p1p
+filament: petg
+motor_face: 42.3        # width of the square motor face
+motor_bolts: 31.0       # spacing between the four M3 screws
+motor_pilot: 22.0       # raised ring around the shaft
+motor_screw: 3.0
+plate: 5.0              # thickness of both plates
+base_depth: 30.0        # how far the base sticks out
+base_screw: 4.0
+base_bolts: 32.0        # spacing between the two base screws
+rib: 4.0
