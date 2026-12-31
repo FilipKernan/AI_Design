@@ -1,0 +1,3 @@
+# Build volume in mm. Same limits as the project spec.
+p1p: {name: Bambu Lab P1P, volume: [256, 256, 250], nozzle: 0.4, keep_out: [18, 28]}
+mk3: {name: Prusa MK3 / MK3S, volume: [250, 210, 210], nozzle: 0.4}

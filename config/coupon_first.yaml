@@ -1,0 +1,9 @@
+# A small first run: only the holes and shaft for a 608 bearing and M3 screws, printed flat.
+# Use config/coupon.yaml for the full range afterwards.
+offsets: [0.0, 0.1, 0.2, 0.3]
+thickness: 5
+directions: [flat]
+features:
+  - {kind: hole, size: 3,  test_with: M3 screw}
+  - {kind: hole, size: 22, test_with: 608 bearing outer ring}
+  - {kind: peg,  size: 8,  test_with: 608 bearing bore}

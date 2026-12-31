@@ -1,0 +1,56 @@
+# cadstack (working name)
+
+Python CAD tools for 3D-printed robots. This is the foundation (milestone 1) and the fit coupon part of milestone 3.
+Tested on Linux with Python 3.13. Lengths are millimetres; gaps are across the diameter.
+
+## Install
+
+Install [uv](https://docs.astral.sh/uv/), then:
+
+    uv sync                  # core tools and tests
+    uv sync --group full     # adds MuJoCo, pyMOTO, planegcs and the rest of the planned stack
+    uv run pytest
+
+## 1. Print a fit coupon
+
+    uv run fits coupon --config config/coupon_first.yaml --printer p1p --filament petg
+
+This writes STL and STEP files and a blank measurement sheet to `out/`. Import the STLs already the right way up,
+and leave hole or XY compensation in the slicer the same as for your real parts. **Print each file three times.**
+Edit the config to match the parts you own.
+
+## 2. Measure
+
+Each feature is labelled with its nominal size and how much was added to it. Fill in `measured` in the sheet, in mm.
+`feel` is an optional note (press, snug, sliding, loose or none) from trying the real part. It is not used in the maths yet.
+
+## 3. Learn, then size
+
+    uv run fits learn out/p1p_petg_measurements.csv
+    uv run fits size 21.98 --fit press --printer p1p --filament petg
+
+`size` takes the real part's measured size and returns the size to draw, with its source. It refuses when:
+
+- repeat prints vary more than the fit allows
+- there are fewer than three repeats
+- the size is more than 0.5 mm outside what you tested
+
+Without a calibration it still answers, but marks the result `"calibrated": false`. **Those are guesses.**
+The gaps in `packages/fits/src/fits/data/fits.yaml` are starting guesses too.
+
+## Motor mount
+
+    uv run python -m parts.motor_mount
+
+Change sizes in `config/motor_mount.yaml`. The defaults are nominal NEMA 17 sizes, so measure your motor first.
+Print it as exported, motor plate down. The motor bolts to that flat outer face.
+
+## Layout
+
+| Folder | Holds |
+| --- | --- |
+| `packages/` | One folder per package. `printcheck` and `designcheck` go here next. |
+| `config/` | Your sizes |
+| `parts/` | Parametric parts |
+| `calibration/` | Learned printer errors, created by `fits learn` |
+| `tests/` | Geometry tests, run on every change |
