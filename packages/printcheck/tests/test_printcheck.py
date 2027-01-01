@@ -254,3 +254,16 @@ def test_missing_slicer_is_explained(monkeypatch):
     monkeypatch.setenv("PRINTCHECK_SLICER", "/nowhere/slicer")
     with pytest.raises(RuntimeError, match="PrusaSlicer not found"):
         check(box(20, 20, 20), MK3, "pla", slice=True)
+
+
+def test_inside_out_mesh_is_an_error():
+    m = trimesh.creation.box((0.2, 30, 30))
+    m.invert()
+    r = check(m, P1P, "pla")
+    assert not r.ok and "mesh" in kinds(r, "error")
+
+
+def test_3mf_reader_is_installed_with_the_package():
+    from importlib.metadata import requires
+
+    assert any(line.startswith("lxml") and "extra" not in line for line in requires("printcheck"))

@@ -88,3 +88,12 @@ def test_bad_config_is_refused(tmp_path, text):
     path.write_text(text)
     with pytest.raises(ValueError):
         load_config(path)
+
+
+def test_a_refused_run_leaves_the_printed_files_alone(tmp_path):
+    first = CouponConfig((0.0,), 8, (Feature("hole", 10),), ("flat",))
+    paths = write_coupons(first, "mk3", "petg", tmp_path)
+    before = {p: p.read_bytes() for p in paths}
+    with pytest.raises(FileExistsError):
+        write_coupons(CouponConfig((0.3,), 8, (Feature("hole", 10),), ("flat",)), "mk3", "petg", tmp_path)
+    assert {p: p.read_bytes() for p in paths} == before
