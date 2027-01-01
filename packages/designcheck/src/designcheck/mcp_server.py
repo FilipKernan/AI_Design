@@ -27,7 +27,13 @@ def sweep_design(file_path: str) -> dict:
 
     This runs the file. Passing covers only the sizes tried.
     """
-    return answer_apart(file_path, swept=True)
+    return answer_apart(file_path, mode="sweep")
+
+
+@server.tool()
+def tolerance_odds(file_path: str) -> dict:
+    """How often parts made within their tolerances meet each Design's requirements. This runs the file."""
+    return answer_apart(file_path, mode="odds")
 
 
 @server.tool()

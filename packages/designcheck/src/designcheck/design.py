@@ -41,6 +41,8 @@ HOW_TO_FIX = {
     "D083": "install the tool or fix what is named, then sweep again",
     "D090": "change the part, the load or the motor",
     "D091": "use a simulation or a bench test for this shape",
+    "D092": "tighten a tolerance or leave more margin",
+    "D093": "give a parameter a `tol`, or add a `require`",
 }
 UNDECIDED = ("D001", "D002", "D031", "D042", "D073")  # not a pass, and not shown to fail either
 
@@ -69,6 +71,8 @@ EXPLAIN = {
     "D083": "In a sweep, a check couldn't be decided at some size, so this is unknown.",
     "D090": "A hand calculation leaves less than the safety factor asked for.",
     "D091": "A hand calculation's formula doesn't hold for this shape, so this is unknown.",
+    "D092": "Too many parts made within tolerance would miss a requirement.",
+    "D093": "Tolerance odds had nothing to vary or nothing to meet, so this is unknown.",
 }
 
 
