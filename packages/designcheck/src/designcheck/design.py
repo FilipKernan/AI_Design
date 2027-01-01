@@ -30,6 +30,14 @@ EXPLAIN = {
 }
 
 
+def _near(path: str) -> str:
+    """The path relative to here, or as it is when Windows has it on another drive."""
+    try:
+        return os.path.relpath(path)
+    except ValueError:
+        return path
+
+
 @dataclass
 class Fix:
     param: str
@@ -55,7 +63,7 @@ class Diagnostic:
         width = max((len(str(sp.line)) for sp in self.spans), default=1)
         pad = " " * width
         for sp in self.spans:
-            out += [f"{pad}--> {os.path.relpath(sp.file)}:{sp.line}", f"{pad} |", f"{sp.line:>{width}} | {sp.text}", f"{pad} |"]
+            out += [f"{pad}--> {_near(sp.file)}:{sp.line}", f"{pad} |", f"{sp.line:>{width}} | {sp.text}", f"{pad} |"]
         out += [f"{pad} = note: {n}" for n in self.notes]
         out += [f"{pad} = help: {h}" for h in self.help + [f.message for f in self.fixes]]
         return "\n".join(out)
