@@ -71,3 +71,7 @@ class Closure:
         numbers = (*self.origin, *self.axis, *self.limits)
         if not all(map(math.isfinite, numbers)) or not np.linalg.norm(self.axis):
             raise ValueError(f"closure {self.name!r} needs finite numbers and an axis with a direction")
+        if self.limits[0] > self.limits[1]:
+            raise ValueError(f"closure {self.name!r} has limits {self.limits}; give the lower one first")
+        if self.link_a == self.link_b:
+            raise ValueError(f"closure {self.name!r} joins {self.link_a!r} to itself")

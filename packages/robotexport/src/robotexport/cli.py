@@ -30,8 +30,11 @@ def main(argv: list[str] | None = None) -> int:
         robots = list({id(v): v for v in runpy.run_path(str(path)).values() if isinstance(v, Robot)}.values())
         if not robots:
             raise ValueError(f"no Robot found in {a.file}")
+        names = [robot.name.casefold() for robot in robots]
+        if len(set(names)) != len(names):
+            raise ValueError("two robots share a name, so one would overwrite the other's files")
         reports = [export(robot, a.out) for robot in robots]
-    except Exception as e:  # the robot file is a program, so anything can go wrong in it
+    except (Exception, SystemExit) as e:  # the robot file is a program, so anything can go wrong in it
         reports = [_failed(a.file, f"{type(e).__name__}: {e}")]
     print("[" + ",\n".join(r.to_json() for r in reports) + "]" if a.json else "\n\n".join(map(str, reports)))
     verdict = worst(r.verdict for r in reports)

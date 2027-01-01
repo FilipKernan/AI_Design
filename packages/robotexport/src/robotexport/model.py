@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 import trimesh
 from cadcore.joint import Closure, RotatingJoint
+from cadcore.mesh import sealed
 
 
 def _name(name) -> None:
@@ -21,9 +22,9 @@ def _positive(what: str, value) -> None:
 
 def _mesh(part) -> trimesh.Trimesh:
     if isinstance(part, trimesh.Trimesh):
-        return part
+        return sealed(part)
     vertices, faces = part.tessellate(0.01, 0.1)  # a build123d shape
-    return trimesh.Trimesh([tuple(v) for v in vertices], faces)
+    return sealed(trimesh.Trimesh([tuple(v) for v in vertices], faces))
 
 
 @dataclass(frozen=True)
@@ -87,13 +88,13 @@ class Robot:
             if getattr(self, field) is not None:
                 _positive(field, getattr(self, field))
         names = [link.name for link in self.links]
-        if len(set(names)) != len(names):
-            raise ValueError("two links share a name")
         hinges = [j.name for j in self.joints] + [c.name for c in self.closures]
-        if len(set(hinges)) != len(hinges):
-            raise ValueError("two joints share a name; closures count as joints")
         for j in self.joints:
             _name(j.name)
+        # SDF wants links and joints in one namespace, and some file systems ignore case.
+        every = [n.casefold() for n in names + hinges]
+        if twice := sorted({n for n in every if every.count(n) > 1}):
+            raise ValueError(f"two links or joints share the same name, ignoring case: {', '.join(twice)}")
         for j, ends in [(j, (j.parent, j.child)) for j in self.joints] + [(c, (c.link_a, c.link_b)) for c in self.closures]:
             if unknown := set(ends) - set(names):
                 raise ValueError(f"{j.name!r} names an unknown link {unknown.pop()!r}")
@@ -103,6 +104,9 @@ class Robot:
         roots = [n for n in names if n not in children]
         if len(roots) != 1 or len(self.tree) != len(names):
             raise ValueError(f"the joints must make one tree with one root; found roots: {', '.join(roots) or 'none'}")
+        for n in names + hinges:
+            if n.casefold() in ("world", f"{roots[0]}_to_world".casefold()) or (n.startswith("__") and n.endswith("__")):
+                raise ValueError(f"{n!r} is a reserved name in the exported files; choose another")
 
     @property
     def root(self) -> Link:

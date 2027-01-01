@@ -23,6 +23,8 @@ robot = Robot("arm",
 
 - Parts (build123d shapes or trimesh meshes) are given in mm where they sit with every joint at 0.
 - `density` is g/cm³. `measured_mass` (g) scales mass and inertia to your real print.
+- Files are `<robot>.urdf`, `.xml`, `.sdf` and `meshes/<robot>/<link>.stl`. A link may have up to 200,000 triangles.
+- Parts of one link that overlap are counted twice in its mass.
 - The joints form a tree with one root, which is fixed to the world in MJCF and SDF.
 
 ## Closed loops

@@ -6,6 +6,7 @@ What the packages share. It imports none of them, and CI checks that with import
 | --- | --- |
 | `report` | verdicts, diagnostics, the report, the `Check` interface |
 | `joint` | `RotatingJoint` |
+| `mesh` | `sealed`, which closes tessellated curved parts |
 | `units` | the unit table |
 | `profiles` | printer and filament profiles |
 
