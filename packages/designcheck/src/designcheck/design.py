@@ -92,7 +92,7 @@ class Diagnostic:
                    shared.Verdict.UNKNOWN if self.code in UNDECIDED or self.data.get("verdict") == "unknown" else
                    shared.Verdict.FAIL)
         number = lambda key: self.data.get(key) if isinstance(self.data.get(key), (int, float)) else None
-        at = f"{os.path.relpath(self.spans[0].file)}:{self.spans[0].line}" if self.spans else ""
+        at = f"{_near(self.spans[0].file)}:{self.spans[0].line}" if self.spans else ""
         fix = [*self.help, *(f.message for f in self.fixes)] or [self.data.get("fix") or HOW_TO_FIX[self.code]]
         return shared.Diagnostic(self.code, verdict, self.message, shared.Severity(self.level), number("value"),
                                  number("limit"), location=self.data.get("location"), method=method, source=at,
