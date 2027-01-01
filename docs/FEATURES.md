@@ -21,8 +21,8 @@ Status: **Review** = code exists and is in a pull request. **Partial** = some of
 | 11 | `linkage`: flexing joints | Living hinges, flexing strips, strain limits, bend tests | To do |
 | 12 | `organicpart` (the spec's `hybrid`): organic bodies with exact holes | Mesh bodies, pads, empty spaces and cutters done. Still: distance-function bodies, 3MF, MCP, a printed 608 seat | Review |
 | 13 | `loadform` (the spec's `topopt`): topology optimization | Box spaces, load cases, pads, spaces and the overhang limit done. Still: weak layer bonds, stress limit, minimum wall, mesh spaces, MCP, 240,000 cells, a published-result comparison, a printed arm | Partial |
-| 14 | `printtune`: print optimization loop | Tunes parameters, orientation, infill and walls; reads the slicer's G-code. Still: strength or stiffness score, stress analysis of finalists, curved layers, simulation, `params.yaml`, MCP | Partial |
-| 15 | Non-planar (curved) top layers, used by the optimizer | First test whether PancakeSlicer runs without its web page; head-clearance check | To do |
+| 14 | `printtune`: print optimization loop | Tunes parameters, orientation, infill and walls; reads the slicer's G-code. Still: strength or stiffness score, stress analysis of finalists, simulation, `params.yaml`, MCP | Partial |
+| 15 | Non-planar (curved) top layers, used by the optimizer | PancakeSlicer slices without its web page; `printtune` uses curved tops when they score better (P1P). Still: keeping chosen faces flat, a planted head collision, a printed cover | Partial |
 
 ## Needed by version 1, across features
 

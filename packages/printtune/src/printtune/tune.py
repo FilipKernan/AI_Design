@@ -6,7 +6,7 @@ printcheck drops candidates that can't be printed before anything is sliced.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import optuna
@@ -23,6 +23,8 @@ AXES = {"x": 0, "y": 1, "z": 2}
 UPRIGHT = 0.5     # a load axis with more of it than this pointing up pulls layers apart (within 60° of vertical)
 WAYS = 8          # ways up considered for one shape
 DENSITY_STEP = 5
+BETTER = 0.8      # curved tops must bring the top surface error below this share of the flat one
+HEAVIER = 1.05    # and must not use more plastic than this times the flat one
 AGREE = 0.02      # the G-code must add up to the slicer's own total this closely
 
 
@@ -40,11 +42,15 @@ class Tune:
     patterns: tuple[str, ...] = PATTERNS
     load_axis: str | None = None          # the part's own axis along which the main load pulls
     trials: int = 60
+    curved: bool = False                  # try curved top layers on the winner (P1P, PancakeSlicer)
 
     def __post_init__(self):
         if not (isinstance(self.name, str) and self.name.isidentifier()):
             raise ValueError(f"{self.name!r} can't be a name; use letters, digits and underscores")
-        load_printer(self.printer), load_filament(self.filament)
+        load_filament(self.filament)
+        if self.curved and load_printer(self.printer) != load_printer("bambu_p1p"):
+            raise ValueError("curved layers are only supported on the Bambu P1P; set curved=False")
+        load_printer(self.printer)
         for name, values in (("densities", self.densities), ("walls", self.walls), ("trials", (self.trials,))):
             if not all(type(v) is int for v in values):
                 raise ValueError(f"{name} must be whole numbers, not {getattr(self, name)}")
@@ -71,6 +77,12 @@ class Tune:
 
 
 @dataclass(frozen=True)
+class Top:
+    curved: bool
+    why: str
+
+
+@dataclass(frozen=True)
 class Candidate:
     settings: Settings
     params: dict
@@ -78,6 +90,8 @@ class Candidate:
     mesh: trimesh.Trimesh       # as printed, on the bed
     grams: float                # with support
     use: Use
+    top: Top | None = None      # set when curved tops were tried
+    gcode: str | None = None    # the file to print, when curved tops were tried
 
 
 @dataclass(frozen=True)
@@ -176,6 +190,57 @@ class _Search:
         study.optimize(self.trial, n_trials=s.trials)
 
 
+def _support(use: Use) -> float:
+    return sum(cm3 for label, cm3 in use.by_type.items() if label.startswith("Support"))
+
+
+def _tops(study: Tune, slicer, best: Candidate, density: float) -> Candidate:
+    """Slice the winner flat and curved, and use curved only where it is clearly better and safe."""
+    flat, bent = (slicer.tops(best.mesh, best.settings, curved) for curved in (False, True))
+    plain, use = read(flat.gcode), read(bent.gcode)
+    measured = flat.rms_mm is not None and bent.rms_mm is not None
+    errors = measured and f"top surface error {flat.rms_mm:.3f} mm flat, {bent.rms_mm:.3f} mm curved"
+    if bent.hits:
+        why = f"the head would hit the part on {bent.hits} moves"
+    elif bent.unreachable:
+        why = "the head can't reach a top that would need curving"
+    elif _support(use) < 0.5 * _support(plain):
+        why = "curved slicing leaves out the support this part needs"
+    elif not bent.curved_mm2:
+        why = "no top here is one to curve"
+    elif not bent.checked:
+        why = "the head clearance check didn't run, so the curved file isn't trusted"
+    elif not measured:
+        why = "the slicer didn't measure the top surface error"
+    elif not bent.rms_mm < BETTER * flat.rms_mm:
+        why = f"not enough better: {errors}"
+    elif use.claimed > HEAVIER * plain.claimed:
+        why = f"it takes more plastic: {use.claimed:.2f} cm3 against {plain.claimed:.2f}"
+    else:
+        minutes = f"; {flat.seconds / 60:.0f} min flat, {bent.seconds / 60:.0f} min curved" if flat.seconds else ""
+        return replace(best, use=use, grams=use.claimed * density, gcode=bent.gcode,
+                       top=Top(True, f"curved: {errors}{minutes}"))
+    return replace(best, use=plain, grams=plain.claimed * density, gcode=flat.gcode, top=Top(False, why))
+
+
+class TopsCheck:
+    name, method = "curved tops", "measured"
+
+    def __init__(self, study: Tune, best: Candidate | None):
+        self.study, self.best = study, best
+
+    def run(self):
+        if not (self.best and self.best.top):
+            return []
+        top = self.best.top
+        code, message, fix = (
+            ("M007", f"curved top layers are experimental and the head model is an estimate ({top.why})",
+             "check the G-code preview and stay with the print") if top.curved else
+            ("M006", f"kept flat: {top.why}", "nothing to do; set curved=False to skip the attempt"))
+        return [Diagnostic(code, Verdict.PASS, message, Severity.WARNING, method=self.method, source=self.study.name,
+                           fix=fix)]
+
+
 class _Check:
     name, method = "", "measured"
 
@@ -248,6 +313,11 @@ def tune(study: Tune, slicer: Slicer) -> Result:
     search = _Search(study, slicer)
     search.run()
     best = min(search.found, key=lambda c: (c.grams, c.settings.walls, c.settings.density), default=None)
+    if best and study.curved:
+        try:
+            best = _tops(study, slicer, best, search.filament.density)
+        except (RuntimeError, ValueError, TypeError) as e:
+            search.failures.append(str(e))
     checks = [AcceptableCheck(search, best), ShapeCheck(search, best), TotalsCheck(search, best),
-              SlicedCheck(search, best)]
+              SlicedCheck(search, best), TopsCheck(study, best)]
     return Result(run_checks(study.name, checks), best, len(search.found))
