@@ -1,0 +1,371 @@
+from __future__ import annotations
+
+import itertools
+import json
+import math
+import os
+from dataclasses import asdict, dataclass, field
+from fractions import Fraction
+from types import SimpleNamespace
+
+import z3
+
+from .expr import Constraint, DesignError, Expr, Span, caller, show
+
+TIMEOUT_MS = 5000
+
+EXPLAIN = {
+    "D001": "Units don't match, like adding a length to a mass.",
+    "D002": "The design is written in a way that can't be checked.",
+    "D010": "These requirements can't all be true, whatever values you pick inside the allowed ranges.",
+    "D020": "A requirement is false for the current values.",
+    "D021": "A requirement holds for the exact values but can fail within the stated tolerances.",
+    "D022": "A parameter is outside its own allowed range.",
+    "D030": "A claim isn't always true. The note gives values that break it.",
+    "D031": "The solver ran out of time, so this is unknown. Treat it as not checked.",
+    "D040": "A measurement on the real geometry is outside its limit.",
+    "D041": "The geometry and the formula disagree, so results based on the formula can't be trusted.",
+    "D042": "Building or measuring the geometry raised an exception.",
+    "D050": "printcheck found a printing problem.",
+}
+
+
+def _near(path: str) -> str:
+    """The path relative to here, or as it is when Windows has it on another drive."""
+    try:
+        return os.path.relpath(path)
+    except ValueError:
+        return path
+
+
+@dataclass
+class Fix:
+    param: str
+    value: float
+    unit: str
+    message: str
+    verified: bool = True  # checked against every requirement that passes now
+
+
+@dataclass
+class Diagnostic:
+    code: str
+    level: str  # error or warning
+    message: str
+    spans: list[Span] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    help: list[str] = field(default_factory=list)
+    fixes: list[Fix] = field(default_factory=list)
+    data: dict = field(default_factory=dict)
+
+    def render(self) -> str:
+        out = [f"{self.level}[{self.code}]: {self.message}"]
+        width = max((len(str(sp.line)) for sp in self.spans), default=1)
+        pad = " " * width
+        for sp in self.spans:
+            out += [f"{pad}--> {_near(sp.file)}:{sp.line}", f"{pad} |", f"{sp.line:>{width}} | {sp.text}", f"{pad} |"]
+        out += [f"{pad} = note: {n}" for n in self.notes]
+        out += [f"{pad} = help: {h}" for h in self.help + [f.message for f in self.fixes]]
+        return "\n".join(out)
+
+
+@dataclass
+class Result:
+    name: str
+    diagnostics: list[Diagnostic]
+    proven: list[str]
+    skipped: list[str]
+
+    @property
+    def ok(self) -> bool:
+        return not any(d.level == "error" for d in self.diagnostics)
+
+    def to_dict(self) -> dict:
+        return {"design": self.name, "ok": self.ok, **{k: v for k, v in asdict(self).items() if k != "name"}}
+
+    def to_json(self) -> str:
+        return json.dumps(self.to_dict(), indent=2, ensure_ascii=False)
+
+    def __str__(self) -> str:
+        blocks = [d.render() for d in self.diagnostics]
+        errors = sum(d.level == "error" for d in self.diagnostics)
+        tail = [f"proven: {p}" for p in self.proven] + [f"skipped until the errors are fixed: {s}" for s in self.skipped]
+        tail.append(f"{self.name}: " + (f"{errors} error{'s' if errors != 1 else ''}" if errors else "all checks passed"))
+        return "\n\n".join(blocks + ["\n".join(tail)])
+
+
+@dataclass(eq=False)
+class _Param:
+    name: str
+    default: float
+    low: float
+    high: float
+    tol: float
+    step: float
+    dims: tuple
+    span: Span
+    var: object
+
+
+class Design:
+    """Parameters, requirements, claims and measurements, checked in that order like compiler passes."""
+
+    def __init__(self, name: str):
+        self.name = name
+        self._params: dict[str, _Param] = {}
+        self._requires: list = []
+        self._claims: list = []
+        self._measures: list = []
+
+    # Writing the design
+    def param(self, name: str, value, *, min, max, tol=0, step=None) -> Expr:
+        """A number you can change. tol is the plus-or-minus error of the made part."""
+        if name in self._params:
+            raise DesignError("D002", f"parameter `{name}` is defined twice")
+        value = Expr.of(value)
+        nums = [value._same(x, "compare").number() for x in (min, max)]
+        tol = 0.0 if isinstance(tol, (int, float)) and tol == 0 else value._same(tol, "compare").number()
+        step = (nums[1] - nums[0]) / 200 if step is None else value._same(step, "compare").number()
+        if not nums[0] < nums[1] or step <= 0 or tol < 0:
+            raise DesignError("D002", f"`{name}` needs min below max, a positive step and a tolerance of 0 or more")
+        var = z3.Real(name)
+        self._params[name] = _Param(name, value.number(), *nums, tol, step, value.dims, caller(), var)
+        return Expr(var, lambda env: env[name], value.dims, frozenset([name]))
+
+    def require(self, limit: Constraint, why: str) -> None:
+        """A limit the design must meet, including anywhere inside the tolerances."""
+        self._need_limit(limit)
+        self._requires.append((limit, why, caller()))
+
+    def prove(self, claim: Constraint, why: str) -> None:
+        """A claim that must hold for every allowed design, not only the current one."""
+        self._need_limit(claim)
+        self._claims.append((claim, why, caller()))
+
+    def measured(self, name: str, fn, *, unit: Expr, min=None, max=None, equals=None, within=None) -> None:
+        """Measure real geometry. fn(p) returns a number in `unit`; p has every parameter in mm, g, s.
+
+        equals compares the geometry with a formula, to within `within`.
+        """
+        limits = {k: unit._same(v, "compare") for k, v in (("min", min), ("max", max), ("equals", equals)) if v is not None}
+        if not limits or (equals is not None) != (within is not None):
+            raise DesignError("D002", "give min, max, or equals together with within")
+        self._measures.append(("measure", name, fn, unit, limits, None if within is None else unit._same(within, "compare"), caller()))
+
+    def printable(self, name: str, part, *, printer, filament, **options) -> None:
+        """Run printcheck on part(p)."""
+        self._measures.append(("print", name, part, printer, filament, options, caller()))
+
+    @staticmethod
+    def _need_limit(x) -> None:
+        if not isinstance(x, Constraint):
+            raise DesignError("D002", "expected a limit such as `gap >= 5 * mm`")
+
+    # Checking
+    def values(self, **changes) -> dict:
+        """Current values in mm, g, s, with any changes applied."""
+        unknown = set(changes) - set(self._params)
+        if unknown:
+            raise ValueError(f"unknown parameter: {', '.join(sorted(unknown))}")
+        return {n: float(changes.get(n, p.default)) for n, p in self._params.items()}
+
+    def _box(self, solver, env=None) -> None:
+        """Limit variables to their ranges, or to env plus or minus tolerance."""
+        for p in self._params.values():
+            lo, hi = (p.low, p.high) if env is None else (env[p.name] - p.tol, env[p.name] + p.tol)
+            solver.add(p.var >= _exact(lo), p.var <= _exact(hi))
+
+    def _env(self, model) -> dict:
+        out = {}
+        for p in self._params.values():
+            v = model.eval(p.var, model_completion=True)
+            v = v.approx(9) if z3.is_algebraic_value(v) else v
+            out[p.name] = float(Fraction(v.numerator_as_long(), v.denominator_as_long()))
+        return out
+
+    def _say(self, env, names) -> str:
+        return ", ".join(f"{n} = {show(env[n], self._params[n].dims)}" for n in self._params if n in names)
+
+    def _breaks(self, limit, env):
+        """(solver answer, values inside the tolerances that break the limit)."""
+        solver = _solver()
+        self._box(solver, env)
+        solver.add(z3.Not(limit.term))
+        answer = solver.check()
+        return answer, self._env(solver.model()) if answer == z3.sat else None
+
+    def _corners(self, env):
+        toleranced = [p for p in self._params.values() if p.tol]
+        for signs in itertools.product((-1, 1), repeat=min(len(toleranced), 6)):
+            yield {**env, **{p.name: env[p.name] + sign * p.tol for p, sign in zip(toleranced, signs)}}
+
+    def _fixes(self, limit, passing, env) -> list[Fix]:
+        """The nearest single-parameter changes that meet this limit and keep the passing ones."""
+        need = [limit, *passing]
+        fixes = []
+        for name in sorted(limit.params):
+            p = self._params[name]
+            count = int(round((p.high - p.low) / p.step))
+            grid = [round(p.low + i * p.step, 9) for i in range(min(count, 5000) + 1)]
+            for v in sorted(grid, key=lambda v: abs(v - env[name])):
+                trial = {**env, name: v}
+                try:
+                    if not all(c.holds(e) for e in self._corners(trial) for c in need):
+                        continue
+                except ZeroDivisionError:
+                    continue
+                if all(self._breaks(c, trial)[0] == z3.unsat for c in need):  # proven, not only sampled
+                    fixes.append((abs(v - env[name]) / (p.high - p.low), name, v, p))
+                    break
+        out = []
+        for _, name, v, p in sorted(fixes, key=lambda f: f[:2]):
+            text = show(v, p.dims)
+            number, _, unit = text.partition(" ")
+            out.append(Fix(name, v, unit, f"change `{name}` from {show(env[name], p.dims)} to {text}"))
+        return out
+
+    def check(self, *, geometry: bool = True, **changes) -> Result:
+        try:
+            return self._check(geometry, changes)
+        except ZeroDivisionError:
+            env, spans = self.values(**changes), []
+            for limit, _, span in [*self._requires, *self._claims]:
+                try:
+                    for e in (env, *self._corners(env)):
+                        limit.holds(e)
+                except ZeroDivisionError:
+                    spans.append(span)
+            return Result(self.name, [Diagnostic("D002", "error", "a formula divides by zero at these values or "
+                                                 "within their tolerances", spans)], [], [])
+
+    def _check(self, geometry: bool, changes: dict) -> Result:
+        env = self.values(**changes)
+        found: list[Diagnostic] = []
+        proven: list[str] = []
+
+        def stop():
+            return Result(self.name, found, proven, [f"{m[1]}" for m in self._measures] if geometry else [])
+
+        # Pass 1: can the requirements be met at all?
+        solver = _solver()
+        self._box(solver)
+        tags = {}
+        for i, (limit, why, span) in enumerate(self._requires):
+            tag = z3.Bool(f"requirement_{i}")
+            tags[str(tag)] = i
+            solver.assert_and_track(limit.term, tag)
+        answer = solver.check()
+        if answer == z3.unsat:
+            core = sorted(tags[str(t)] for t in solver.unsat_core())
+            for i in list(core):  # drop anything the conflict doesn't need
+                rest = [j for j in core if j != i]
+                trial = _solver()
+                self._box(trial)
+                trial.add(*[self._requires[j][0].term for j in rest])
+                if trial.check() == z3.unsat:
+                    core = rest
+            rows = [self._requires[i] for i in core]
+            names = frozenset().union(*(r[0].params for r in rows))
+            ranges = ", ".join(f"{n} {show(p.low, p.dims)} to {show(p.high, p.dims)}" for n, p in self._params.items() if n in names)
+            message = "this requirement can never be met" if len(rows) == 1 else f"these {len(rows)} requirements conflict"
+            found.append(Diagnostic("D010", "error", message, [r[2] for r in rows],
+                                    [*(f"line {r[2].line}: {r[1]}" for r in rows), f"tried every value in: {ranges}"],
+                                    ["relax one of them, or widen a parameter's range"]))
+            return stop()
+        if answer == z3.unknown:
+            found.append(Diagnostic("D031", "error", "couldn't decide whether the requirements can all be met"))
+
+        # Pass 2: do the current values meet them, including tolerances?
+        for p in self._params.values():
+            if not p.low <= env[p.name] <= p.high:
+                found.append(Diagnostic("D022", "error", f"`{p.name}` is {show(env[p.name], p.dims)}, outside its range of "
+                                        f"{show(p.low, p.dims)} to {show(p.high, p.dims)}", [p.span]))
+        results = [(limit, why, span, *self._breaks(limit, env)) for limit, why, span in self._requires]
+        passing = [r[0] for r in results if r[3] == z3.unsat]
+        for limit, why, span, answer, bad in results:
+            if answer == z3.unsat:
+                continue
+            if answer == z3.unknown:
+                found.append(Diagnostic("D031", "error", f"couldn't decide: {why}", [span]))
+                continue
+            exact = limit.holds(env)
+            at = bad if exact else env
+            left, right = limit.left.number(at), limit.right.number(at)
+            dims = limit.left.dims
+            notes = [f"needs {limit.op} {show(right, dims)}, but it is {show(left, dims)}"]
+            if exact:
+                notes.append(f"for example {self._say(bad, limit.params)}")
+            fixes = self._fixes(limit, passing, env)
+            help_ = [] if fixes else ["no single parameter fixes this without breaking another requirement; change two together"]
+            found.append(Diagnostic("D021" if exact else "D020", "error",
+                                    f"{why}: fails within tolerance" if exact else f"{why}: not met", [span], notes, help_, fixes,
+                                    {"value": left, "limit": right, "op": limit.op}))
+
+        # Pass 3: claims about every allowed design
+        for claim, why, span in self._claims:
+            solver = _solver()
+            self._box(solver)
+            solver.add(*[r[0].term for r in self._requires], z3.Not(claim.term))
+            answer = solver.check()
+            if answer == z3.unsat:
+                proven.append(why)
+            elif answer == z3.unknown:
+                found.append(Diagnostic("D031", "error", f"couldn't decide: {why}", [span]))
+            else:
+                bad = self._env(solver.model())
+                dims = claim.left.dims
+                found.append(Diagnostic("D030", "error", f"{why}: not always true", [span], [
+                    f"counterexample: {self._say(bad, claim.params)}",
+                    f"there it is {show(claim.left.number(bad), dims)}, and needs {claim.op} {show(claim.right.number(bad), dims)}"],
+                    ["add the missing `require`, or narrow a parameter's range"], data={"counterexample": bad}))
+        if any(d.level == "error" for d in found) or not geometry:
+            return stop()
+
+        # Pass 4: the real geometry
+        p = SimpleNamespace(**env)
+        for kind, name, fn, *rest, span in self._measures:
+            try:
+                found += self._run_measure(name, fn, rest, span, env, p) if kind == "measure" else _run_print(name, fn, rest, span, p)
+            except Exception as e:
+                found.append(Diagnostic("D042", "error", f"{name}: {type(e).__name__}: {e}", [span]))
+        return Result(self.name, found, proven, [])
+
+    def _run_measure(self, name, fn, rest, span, env, p) -> list[Diagnostic]:
+        unit, limits, within = rest
+        value = float(fn(p)) * unit.number()
+        if not math.isfinite(value):
+            raise ValueError(f"the measurement returned {value}, not a number that can be checked")
+        out = []
+        for kind, limit in limits.items():
+            want = limit.number(env)
+            if kind == "equals":
+                if abs(value - want) > within.number(env):
+                    out.append(Diagnostic("D041", "error", f"{name}: the geometry doesn't match the formula", [span],
+                                          [f"geometry gives {show(value, unit.dims)}, the formula gives {show(want, unit.dims)}"],
+                                          ["fix whichever is wrong before trusting the other checks"], data={"value": value, "limit": want}))
+            elif (value < want) if kind == "min" else (value > want):
+                out.append(Diagnostic("D040", "error", f"{name}: {'under' if kind == 'min' else 'over'} its limit", [span],
+                                      [f"measured {show(value, unit.dims)}, {kind} is {show(want, unit.dims)}"],
+                                      data={"value": value, "limit": want}))
+        return out
+
+
+def _run_print(name, part, rest, span, p) -> list[Diagnostic]:
+    from printcheck import check
+
+    printer, filament, options = rest
+    report = check(part(p), printer, filament, **options)
+    return [Diagnostic("D050", i.severity, f"{name}: {i.check}: {i.message}", [span],
+                       [] if i.location is None else ["at ({:.1f}, {:.1f}, {:.1f}) mm".format(*i.location)],
+                       data={"value": i.value, "limit": i.limit, "location": i.location}) for i in report.issues]
+
+
+def _exact(x: float):
+    f = Fraction(str(round(x, 9)))
+    return z3.Q(f.numerator, f.denominator)
+
+
+def _solver():
+    solver = z3.Solver()
+    solver.set("timeout", TIMEOUT_MS)
+    return solver
