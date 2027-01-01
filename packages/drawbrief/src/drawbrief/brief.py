@@ -78,6 +78,8 @@ class Value:
         for number in [r.value for r in self.readings] + [v for v in (self.min, self.max, self.confirmed) if v is not None]:
             _size(self.name, number)
         low, high = self.limits
+        if self.min is not None and self.max is not None and not low < high:
+            raise ValueError(f"{self.name}: min must be below max; leave them out to hold the value")
         if self.number is not None and not low <= self.number <= high:
             raise ValueError(f"{self.name}: {self.number:g} is outside its range of {low:g} to {high:g}")
 

@@ -243,10 +243,11 @@ class Design:
             raise ValueError(f"unknown parameter: {', '.join(sorted(unknown))}")
         return {n: float(changes.get(n, p.default)) for n, p in self._params.items()}
 
-    def _box(self, solver, env=None) -> None:
-        """Limit variables to their ranges, or to env plus or minus tolerance."""
+    def _box(self, solver, env: dict, *, ranges: bool = False) -> None:
+        """Limit variables to env plus or minus tolerance. With ranges, those not held roam their whole range."""
         for p in self._params.values():
-            lo, hi = (p.low, p.high) if env is None else (env[p.name] - p.tol, env[p.name] + p.tol)
+            free = ranges and not p.held
+            lo, hi = (p.low, p.high) if free else (env[p.name] - p.tol, env[p.name] + p.tol)
             solver.add(p.var >= _exact(lo), p.var <= _exact(hi))
 
     def _env(self, model) -> dict:
@@ -329,7 +330,7 @@ class Design:
 
         # Pass 1: can the requirements be met at all?
         solver = _solver()
-        self._box(solver)
+        self._box(solver, env, ranges=True)
         tags = {}
         for i, (limit, why, span) in enumerate(self._requires):
             tag = z3.Bool(f"requirement_{i}")
@@ -341,13 +342,14 @@ class Design:
             for i in list(core):  # drop anything the conflict doesn't need
                 rest = [j for j in core if j != i]
                 trial = _solver()
-                self._box(trial)
+                self._box(trial, env, ranges=True)
                 trial.add(*[self._requires[j][0].term for j in rest])
                 if trial.check() == z3.unsat:
                     core = rest
             rows = [self._requires[i] for i in core]
             names = frozenset().union(*(r[0].params for r in rows))
-            ranges = ", ".join(f"{n} {show(p.low, p.dims)} to {show(p.high, p.dims)}" for n, p in self._params.items() if n in names)
+            ranges = ", ".join(f"{n} held at {show(env[n], p.dims)}" if p.held else f"{n} {show(p.low, p.dims)} to {show(p.high, p.dims)}"
+                               for n, p in self._params.items() if n in names)
             message = "this requirement can never be met" if len(rows) == 1 else f"these {len(rows)} requirements conflict"
             found.append(Diagnostic("D010", "error", message, [r[2] for r in rows],
                                     [*(f"line {r[2].line}: {r[1]}" for r in rows), f"tried every value in: {ranges}"],
@@ -392,7 +394,7 @@ class Design:
         # Pass 3: claims about every allowed design
         for claim, why, span in self._claims:
             solver = _solver()
-            self._box(solver)
+            self._box(solver, env, ranges=True)
             solver.add(*[r[0].term for r in self._requires], z3.Not(claim.term))
             answer = solver.check()
             if answer == z3.unsat:
