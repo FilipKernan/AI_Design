@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "loadform"
+version = "0.1.0"
+description = "A light, printable shape from loads: topology optimization on voxels"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = ["numpy>=2", "scipy", "trimesh>=4.5", "pyMOTO==2.0.3", "scikit-image>=0.24", "cadcore"]
+
+[project.scripts]
+loadform = "loadform.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/loadform"]

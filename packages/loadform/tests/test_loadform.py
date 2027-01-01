@@ -1,0 +1,88 @@
+import json
+
+import numpy as np
+import pytest
+from cadcore.report import Verdict
+
+from loadform.cli import main
+from loadform.study import Load, Region, Study, compliance, optimize, unsupported
+
+ROOT = Region((0, 0, 0), (0, 5, 20))       # the wall the cantilever hangs from
+TIP = Region((40, 0, 0), (40, 5, 2))       # the bottom edge of the far end
+
+
+def cantilever(**change):
+    given = {"size": (40, 5, 20), "cell": 1.0, "fixed": [ROOT], "loads": [Load(TIP, (0, 0, -10))],
+             "e_mpa": 2000, "filament": "petg", "fraction": 0.4, "iterations": 30, **change}
+    return Study("arm", **given)
+
+
+@pytest.fixture(scope="module")
+def arm():
+    return optimize(cantilever())
+
+
+def test_the_result_is_one_watertight_body_of_about_the_asked_volume(arm):
+    assert arm.report.verdict == Verdict.PASS, str(arm.report)
+    assert arm.mesh.is_volume and len(arm.mesh.split()) == 1
+    assert arm.mesh.volume == pytest.approx(0.4 * 4000, rel=0.15)
+    low, high = arm.mesh.bounds
+    assert (low >= -0.5001).all() and (high <= (40.5, 5.5, 20.5)).all()
+
+
+def test_it_is_far_stiffer_than_a_slab_of_the_same_weight(arm):
+    slab = np.zeros_like(arm.density)
+    slab[:, :, :8] = 1  # 40 % of the height, solid
+    assert compliance(cantilever(), arm.density) < 0.4 * compliance(cantilever(), slab)
+
+
+def test_pads_stay_solid_and_spaces_stay_empty():
+    pad, space = Region((15, 0, 8), (20, 5, 12)), Region((25, 0, 6), (30, 5, 14))
+    result = optimize(cantilever(keep_in=[pad], keep_out=[space]))
+    assert result.mesh is not None, str(result.report)
+    assert (result.density[15:20, :, 8:12] == 1).all() and (result.density[25:30, :, 6:14] == 0).all()
+
+
+def test_unsupported_cells_are_counted():
+    solid = np.zeros((5, 1, 3), bool)
+    solid[0, 0, :] = True          # a post standing on the bed
+    solid[1, 0, 1] = True          # 45 degrees off the post's foot: fine
+    solid[3, 0, 2] = True          # in mid-air
+    assert unsupported(solid, "+z", 45) == 1
+    assert unsupported(solid, "-z", 45) == 2  # upside down, the post's top is the bed
+
+
+def test_the_overhang_limit_removes_what_would_need_support(arm):
+    free = optimize(cantilever(overhang_limit=False))
+    assert unsupported(arm.density >= 0.5, "+z", 45) < 0.2 * unsupported(free.density >= 0.5, "+z", 45) + 1
+
+
+@pytest.mark.parametrize("change,says", [
+    ({"fraction": 0}, "fraction"), ({"e_mpa": -1}, "e_mpa"), ({"cell": 3}, "whole number"), ({"fixed": []}, "fixed"),
+    ({"loads": []}, "load"), ({"up": "z"}, "up"), ({"cell": 0.2}, "cells"), ({"filament": "wood"}, "wood"),
+    ({"loads": [Load(Region((90, 0, 0), (91, 1, 1)), (0, 0, -1))]}, "no point"),
+    ({"keep_out": [TIP]}, "keep_out"),
+])
+def test_bad_input_is_refused(change, says):
+    with pytest.raises(ValueError, match=says):
+        cantilever(**change)
+
+
+def test_a_part_that_cannot_reach_its_support_fails():
+    result = optimize(cantilever(keep_out=[Region((10, 0, 0), (14, 5, 20))], iterations=3))
+    assert result.report.verdict == Verdict.FAIL and result.mesh is None
+    assert "T001" in [d.code for d in result.report.diagnostics]
+
+
+def test_command_line_writes_the_mesh_only_when_it_passes_and_prints_clean_json(tmp_path, capsys):
+    text = ("from loadform.study import Load, Region, Study\n"
+            "s = Study('{name}', size=(8, 2, 4), cell=1.0, fixed=[Region((0, 0, 0), (0, 2, 4))],\n"
+            "          loads=[Load(Region((8, 0, 0), (8, 2, 1)), (0, 0, -1))], e_mpa=2000, filament='petg',\n"
+            "          fraction=0.6, iterations=5{more})\n")
+    good, bad, out = tmp_path / "good.py", tmp_path / "bad.py", tmp_path / "out"
+    good.write_text(text.format(name="ok", more=""))
+    bad.write_text(text.format(name="cut", more=", keep_out=[Region((3, 0, 0), (5, 2, 4))]"))
+    assert main([str(good), "-o", str(out), "--json"]) == 0 and (out / "ok.stl").exists()
+    assert json.loads(capsys.readouterr().out)[0]["verdict"] == "pass"
+    assert main([str(bad), "-o", str(out)]) == 1 and not (out / "cut.stl").exists()
+    assert main([str(tmp_path / "none.py")]) == 2
