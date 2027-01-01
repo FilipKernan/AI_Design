@@ -140,3 +140,33 @@ def test_build123d_solids_are_accepted():
     parts = {"base": build123d.Pos(15, 0, 0) * build123d.Box(5, 5, 5), "arm": build123d.Box(10, 4, 4)}
     assert not check_clashes(parts, [], gap=8.0).ok  # they are 7.5 mm apart
     assert check_clashes(parts, [], gap=7.0).ok
+
+
+def _design(post_reach):
+    from designcheck import Design, mm
+
+    d = Design("lift")
+    d.param("reach", post_reach * mm, min=40 * mm, max=100 * mm, step=1 * mm)
+    d.moves("lift", lambda p: ({"base": post(45, p.reach), "arm": ARM}, [SHOULDER]), gap=1.0)
+    return d
+
+
+def test_design_reports_a_clash_as_a_diagnostic():
+    result = _design(50).check()
+    assert not result.ok
+    [found] = result.diagnostics
+    assert found.code == "D060"
+    assert "arm hits base from" in found.message or "base hits arm from" in found.message
+    assert found.data["joint"] == "shoulder"
+    assert '"D060"' in result.to_json()
+
+
+def test_design_without_clashes_passes_and_fast_mode_skips_geometry():
+    assert _design(80).check().ok
+    assert _design(50).check(geometry=False).skipped == ["lift"]
+
+
+def test_clash_code_can_be_explained():
+    from designcheck.design import EXPLAIN
+
+    assert "clash" in EXPLAIN["D060"].lower() or "hit" in EXPLAIN["D060"].lower()
