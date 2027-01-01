@@ -72,7 +72,9 @@ def plate_area(span, rise, corner, bore_r):
 @pytest.mark.parametrize("span,rise,corner,bore_r", [
     (40, 40, 6, 11), (30, 36, 4, 6), (80, 60, 10, 11), (31, 40, 6, 8), (120, 100, 20, 30)])
 def test_motor_plate_rebuilds_across_its_size_range(span, rise, corner, bore_r):
-    result = motor_plate().solve(span=span, rise=rise, corner=corner, bore_r=bore_r)
+    plate = motor_plate()
+    plate.solve(span=40, rise=40, corner=6, bore_r=11)  # the nominal size, which the rough sketch is close to
+    result = plate.solve(span=span, rise=rise, corner=corner, bore_r=bore_r)
     assert result.ok, str(result)
     assert result.radii["bl"] == pytest.approx(corner)
     face = result.face()
@@ -126,3 +128,46 @@ def test_points_on_curves_and_distance_to_a_line():
     s.point_on("q", "base")
     s.distance("a", "q", 7)
     assert s.solve().points["q"] == pytest.approx((7, 0))
+
+
+NOMINAL = dict(span=40, rise=40, corner=6, bore_r=11)
+
+
+def test_a_run_of_size_changes_never_flips_the_sketch():
+    plate = motor_plate()
+    for span, rise, corner, bore_r in [(40, 40, 6, 11), (150, 140, 30, 40), (30, 36, 4, 6), (150, 36, 4, 6),
+                                       (30, 140, 12, 10), (40, 40, 6, 11)]:
+        result = plate.solve(span=span, rise=rise, corner=corner, bore_r=bore_r)
+        assert result.ok, f"{span} x {rise}: {result}"
+        assert result.face().area == pytest.approx(plate_area(span, rise, corner, bore_r), rel=1e-6)
+
+
+def test_a_failed_solve_does_not_spoil_the_next_one():
+    plate = motor_plate()
+    assert plate.solve(**NOMINAL).ok
+    assert not plate.solve(**{**NOMINAL, "bore_r": 25}).ok
+    assert plate.solve(**NOMINAL).ok
+
+
+@pytest.mark.parametrize("bore_r", [18, 30])  # runs into the slot; breaks out of the outline
+def test_holes_that_overlap_or_leave_the_outline_are_refused(bore_r):
+    result = motor_plate().solve(**{**NOMINAL, "bore_r": bore_r})
+    assert not result.ok
+    assert "outline or a hole crosses" in str(result)
+    with pytest.raises(ValueError, match="crosses"):
+        result.face()
+
+
+def test_a_mirrored_answer_is_reported_as_flipped():
+    s = Sketch()
+    s.point("a", 0, 0, fixed=True)
+    s.point("b", 10, 0)
+    s.point("c", 5, 8)
+    for name, p, q in (("ab", "a", "b"), ("bc", "b", "c"), ("ca", "c", "a")):
+        s.line(name, p, q)
+    s.offset("a", "b", dx="w", dy=0)
+    s.offset("a", "c", dx=5, dy=8)
+    s.profile(["ab", "bc", "ca"])
+    assert s.solve(w=10).ok
+    result = s.solve(w=-10)  # c is now on the other side of the walk round the outline
+    assert not result.ok and "flipped" in str(result)
