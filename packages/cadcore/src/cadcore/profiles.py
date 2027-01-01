@@ -1,6 +1,7 @@
 """Printer and filament inputs: built-in names, YAML files, dicts or objects."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any
@@ -8,11 +9,12 @@ from typing import Any
 import yaml
 
 _HERE = Path(__file__).parent
+ALIASES = {"p1p": "bambu_p1p", "mk3": "prusa_mk3"}  # short names used on coupons
 
 
 def _positive(owner: str, **values: float) -> None:
     for key, value in values.items():
-        if not value > 0:
+        if not (value > 0 and math.isfinite(value)):
             raise ValueError(f"{owner}: {key} must be greater than 0, got {value}")
 
 
@@ -67,8 +69,9 @@ def _load(cls, kind: str, source: Any, overrides: dict):
     else:
         path = Path(source)
         if path.suffix.lower() not in (".yaml", ".yml"):
-            path = _HERE / kind / f"{str(source).lower()}.yaml"
-            if str(source).lower() not in available(kind):
+            name = ALIASES.get(str(source).lower(), str(source).lower())
+            path = _HERE / kind / f"{name}.yaml"
+            if name not in available(kind):
                 raise ValueError(
                     f"Unknown {kind[:-1]} '{source}'. Built in: {', '.join(available(kind))}. "
                     "Or give a path to a .yaml profile."

@@ -552,6 +552,7 @@ name = "designcheck"
 version = "0.1.0"
 source = { editable = "packages/designcheck" }
 dependencies = [
+    { name = "cadcore" },
     { name = "z3-solver" },
 ]
 
@@ -576,6 +577,7 @@ sketch = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cadcore", editable = "packages/cadcore" },
     { name = "embreex", marker = "extra == 'clash'" },
     { name = "manifold3d", marker = "extra == 'clash'", specifier = ">=3" },
     { name = "numpy", marker = "extra == 'clash'", specifier = ">=2" },
@@ -641,6 +643,7 @@ version = "0.1.0"
 source = { editable = "packages/fits" }
 dependencies = [
     { name = "build123d" },
+    { name = "cadcore" },
     { name = "pyyaml" },
     { name = "trimesh" },
 ]
@@ -648,6 +651,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "build123d", specifier = "==0.13.0" },
+    { name = "cadcore", editable = "packages/cadcore" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "trimesh", specifier = "==5.2.6" },
 ]
@@ -1433,6 +1437,7 @@ name = "printcheck"
 version = "0.2.0"
 source = { editable = "packages/printcheck" }
 dependencies = [
+    { name = "cadcore" },
     { name = "embreex" },
     { name = "lxml" },
     { name = "networkx" },
@@ -1460,6 +1465,7 @@ mcp = [
 requires-dist = [
     { name = "build123d", marker = "extra == 'cad'", specifier = ">=0.13,<0.14" },
     { name = "build123d", marker = "extra == 'dev'", specifier = ">=0.13,<0.14" },
+    { name = "cadcore", editable = "packages/cadcore" },
     { name = "embreex" },
     { name = "lxml" },
     { name = "matplotlib", marker = "extra == 'dev'" },
@@ -1919,12 +1925,14 @@ version = "0.1.0"
 source = { editable = "packages/sketchsolve" }
 dependencies = [
     { name = "build123d" },
+    { name = "cadcore" },
     { name = "planegcs" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "build123d", specifier = "==0.13.0" },
+    { name = "cadcore", editable = "packages/cadcore" },
     { name = "planegcs", specifier = "==0.9.6" },
 ]
 
