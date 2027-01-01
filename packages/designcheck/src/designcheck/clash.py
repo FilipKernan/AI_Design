@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import numpy as np
 import trimesh
 from cadcore.joint import RotatingJoint
+from cadcore.mesh import sealed
 
 TOLERANCE = 0.01  # mm; a spare gap below this counts as a clash, which also bounds the step from below
 FINE_STEP = 0.25  # degrees between samples inside a clash, to find where it ends
@@ -76,6 +77,7 @@ def _mesh(name: str, part) -> trimesh.Trimesh:
     if not isinstance(part, trimesh.Trimesh):
         vertices, faces = part.tessellate(0.01, 0.1)
         part = trimesh.Trimesh([tuple(v) for v in vertices], faces)
+    part = sealed(part)
     if not part.is_watertight:
         raise ValueError(f"part {name!r} is not watertight, so overlap can't be told apart from clearance")
     if not part.is_volume:
