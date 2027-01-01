@@ -3,10 +3,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from cadcore.report import worst
 from mcp.server.mcpserver import MCPServer
 
-from .run import CannotCheck, check_file, undecided
+from .run import answer_apart, undecided
 
 server = MCPServer("designcheck")
 
@@ -17,11 +16,7 @@ def check_design(file_path: str, fast: bool = False) -> dict:
 
     This runs the file, so only give it files you would run yourself. Set fast to skip geometry.
     """
-    try:
-        results = check_file(file_path, fast)
-    except CannotCheck as e:
-        return undecided(file_path, e, "give the path of a Python file that runs and defines a Design").to_dict()
-    return {"verdict": worst(r.to_report().verdict for r in results).value, "designs": [r.to_dict() for r in results]}
+    return answer_apart(file_path, fast)
 
 
 def _load(parts: dict[str, str]):
