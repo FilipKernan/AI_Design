@@ -5,6 +5,7 @@ inputs, and a limit it is judged against must say where it came from.
 """
 from __future__ import annotations
 
+import functools
 import math
 from dataclasses import dataclass, field
 
@@ -13,6 +14,7 @@ from cadcore.report import Diagnostic, Report, Verdict, run_checks
 GRAVITY = 9.80665  # m/s2, standard gravity
 SLENDER = 5        # a beam shorter than this many thicknesses bends in shear as well
 SMALL = 0.1        # the most a tip may sag, as a share of the length, for the beam formulas to hold
+PULLOUT_SAFETY = 3  # the pull-out formula is an upper estimate, so it needs more margin
 
 
 @dataclass(frozen=True)
@@ -57,6 +59,22 @@ def _beam(length: float, thickness: float, sag: float | None = None) -> str:
     return ""
 
 
+def _finite(formula):
+    """Refuse inputs so extreme that the arithmetic overflows or divides by nothing."""
+    @functools.wraps(formula)
+    def run(*args, **kwargs) -> Calculation:
+        try:
+            out = formula(*args, **kwargs)
+        except ArithmeticError:
+            out = None
+        if out is None or not math.isfinite(out.value):
+            raise ValueError(f"{formula.__name__}: an input is too large or too small to work with")
+        return out
+
+    return run
+
+
+@_finite
 def cantilever_stress(force: float, length: float, width: float, thickness: float) -> Calculation:
     """Peak stress in a straight beam held at one end with a force at the other, bending across `thickness`."""
     given = {"force": force, "length": length, "width": width, "thickness": thickness}
@@ -66,6 +84,7 @@ def cantilever_stress(force: float, length: float, width: float, thickness: floa
                        _beam(length, thickness))
 
 
+@_finite
 def cantilever_deflection(force: float, length: float, width: float, thickness: float,
                           modulus: float) -> Calculation:
     """How far the loaded end of that beam moves."""
@@ -77,6 +96,7 @@ def cantilever_deflection(force: float, length: float, width: float, thickness: 
                        _beam(length, thickness, sag))
 
 
+@_finite
 def holding_torque(mass: float, reach: float) -> Calculation:
     """Torque to hold a mass level at `reach` from a joint. The arm's own weight is not included."""
     given = {"mass": mass, "reach": reach}
@@ -84,6 +104,7 @@ def holding_torque(mass: float, reach: float) -> Calculation:
     return Calculation("holding_torque", mass / 1000 * GRAVITY * reach, "N·mm", "mass × g × reach", given)
 
 
+@_finite
 def wheel_torque(mass: float, wheel_radius: float, slope: float, rolling: float, wheels: float) -> Calculation:
     """Torque each driven wheel needs to climb a slope of `slope` degrees at a steady speed, without slip."""
     given = {"mass": mass, "wheel_radius": wheel_radius, "slope": slope, "rolling": rolling, "wheels": wheels}
@@ -97,6 +118,7 @@ def wheel_torque(mass: float, wheel_radius: float, slope: float, rolling: float,
                        "mass × g × (sin slope + rolling × cos slope) × wheel_radius / wheels", given)
 
 
+@_finite
 def thread_pullout(diameter: float, engaged: float, shear_strength: float) -> Calculation:
     """Rough force to strip a thread out of plastic: the cylinder it would shear. Measure your own."""
     given = {"diameter": diameter, "engaged": engaged, "shear_strength": shear_strength}
@@ -120,14 +142,17 @@ class CapacityCheck:
         calc, limit = self.calc, self.limit
         told = {"value": calc.value, "unit": calc.unit, "method": self.method, "source": limit.source}
         if calc.doubt:
-            return [Diagnostic("H002", Verdict.UNKNOWN, f"{calc.name}: {calc.doubt}", **told,
+            return [Diagnostic("D091", Verdict.UNKNOWN, f"{calc.name}: {calc.doubt}", **told,
                                fix="use a simulation or a bench test for this shape")]
         # A thread's pull-out is what it can take, so there the load is the limit.
         allowed = limit.value * self.safety if self.at_least else limit.value / self.safety
+        # The name is all a pass carries, so it says what was judged and against what.
+        self.name = (f"capacity: {calc.value:.4g} against {allowed:.4g} {calc.unit} (limit {limit.value:g}, safety "
+                     f"{self.safety:g}, from {limit.source})")
         if calc.value >= allowed if self.at_least else calc.value <= allowed:
             return []
         word = "under" if self.at_least else "over"
-        return [Diagnostic("H001", Verdict.FAIL, f"{calc}: {word} {allowed:.4g} {calc.unit}, which keeps a safety "
+        return [Diagnostic("D090", Verdict.FAIL, f"{calc}: {word} {allowed:.4g} {calc.unit}, which keeps a safety "
                            f"factor of {self.safety:g} on {limit.value:g}", limit=allowed, **told,
                            fix="change the part, the load or the motor")]
 
@@ -136,6 +161,9 @@ def judge(calc: Calculation, limit: Limit, safety: float) -> Report:
     """Whether the result keeps `safety` clear of the limit. For a pull-out the limit is the load on the thread."""
     if not (math.isfinite(safety) and safety >= 1):
         raise ValueError(f"a safety factor must be 1 or more, got {safety}")
+    pullout = calc.name == "thread_pullout"
+    if pullout and safety < PULLOUT_SAFETY:
+        raise ValueError(f"a pull-out needs a safety factor of at least {PULLOUT_SAFETY}, got {safety}")
     if limit.unit != calc.unit:
         raise ValueError(f"{calc.name} is in {calc.unit}, but the limit is in {limit.unit}")
-    return run_checks(calc.name, [CapacityCheck(calc, limit, safety, calc.name == "thread_pullout")])
+    return run_checks(calc.name, [CapacityCheck(calc, limit, safety, pullout)])

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 
-from .formulas import FORMULAS, Limit, judge
+from .formulas import FORMULAS, PULLOUT_SAFETY, Limit, judge
 from .run import answer_apart, undecided
 
 server = MCPServer("designcheck")
@@ -32,12 +32,13 @@ def sweep_design(file_path: str) -> dict:
 
 @server.tool()
 def calculate(formula: str, inputs: dict[str, float], limit: float | None = None, unit: str = "",
-              source: str = "", safety: float = 2) -> dict:
+              source: str = "", safety: float | None = None) -> dict:
     """Work out a hand calculation, and judge it if given a limit. Never do this arithmetic yourself.
 
     formula is one of cantilever_stress, cantilever_deflection, holding_torque, wheel_torque or
     thread_pullout. Units are mm, g, N, N·mm and MPa. A limit needs its unit and where it came from;
-    for thread_pullout the limit is the load on the thread.
+    for thread_pullout the limit is the load on the thread. The safety factor is 2 unless you give one,
+    and 3 for thread_pullout, whose formula is an upper estimate.
     """
     try:
         if formula not in FORMULAS:
@@ -45,10 +46,12 @@ def calculate(formula: str, inputs: dict[str, float], limit: float | None = None
         calc = FORMULAS[formula](**inputs)
         if limit is None:
             return asdict(calc)
-        report = judge(calc, Limit(limit, unit, source), safety)
+        against = Limit(limit, unit, source)
+        safety = safety if safety is not None else PULLOUT_SAFETY if formula == "thread_pullout" else 2
+        report = judge(calc, against, safety)
     except (TypeError, ValueError) as e:
         return undecided(formula, e, "give every input of the formula, and a limit with its unit and source").to_dict()
-    return {**report.to_dict(), "result": asdict(calc)}
+    return {**report.to_dict(), "result": asdict(calc), "limit": asdict(against), "safety": safety}
 
 
 def _load(parts: dict[str, str]):

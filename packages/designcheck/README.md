@@ -123,8 +123,9 @@ Passing covers only the sizes tried.
 
 `designcheck.formulas` has the sums a model should not do itself: cantilever stress and sag, the torque to
 hold a mass or climb a slope, and a thread's pull-out force. Each result carries its formula and inputs.
-`judge(calc, Limit(value, unit, source), safety)` fails one without the margin (`H001`), and is unknown
-where the formula doesn't hold (`H002`). Also the `calculate` MCP tool; there is no command for it yet.
+`judge(calc, Limit(value, unit, source), safety)` fails one without the margin (`D090`), and is unknown
+where the formula doesn't hold (`D091`). A pull-out needs a safety factor of 3 or more, since its formula is an
+upper estimate. Also the `calculate` MCP tool; there is no command for it yet.
 
 ```python
 from designcheck.formulas import Limit, cantilever_stress, judge
