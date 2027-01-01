@@ -98,6 +98,61 @@ def test_mujoco_agrees_through_the_range(tmp_path):
         target = math.radians(50) * min(1, step / 2000)
         data.qfrc_applied[servo.dofadr[0]] = 2 * (target - data.qpos[servo.qposadr[0]]) - 0.05 * data.qvel[servo.dofadr[0]]
         mujoco.mj_step(model, data)
+    # A simulation that blew up is reset to the start, which would agree with the solver and prove nothing.
+    assert not any(w.number for w in data.warning), "the simulation was unstable"
+    assert math.degrees(data.qpos[servo.qposadr[0]]) == pytest.approx(50, abs=5)
     want = mechanism.solve({"a": math.degrees(data.qpos[servo.qposadr[0]])})
     for name in "bd":
         assert math.degrees(data.joint(name).qpos[0]) == pytest.approx(want.angles[name], abs=0.5)
+
+
+def test_it_stays_in_the_drawn_arrangement_past_a_lock_up_and_says_it_passed_one():
+    mechanism = parallel_lift()
+    for angle in (100, 120):
+        pose = mechanism.solve({"a": angle})
+        assert pose.angles["b"] == pytest.approx(-angle, abs=1e-3)
+        assert pose.angles["d"] == pytest.approx(angle, abs=1e-3)
+        assert pose.past_lock_up
+    assert not mechanism.solve({"a": 60}).past_lock_up
+
+
+@pytest.mark.parametrize("top", [120, 101])
+def test_a_range_through_a_lock_up_is_not_a_pass(top):
+    report = parallel_lift().check({"a": (0, top)})
+    [found] = [d for d in report.diagnostics if d.code == "L004"]
+    assert report.verdict == Verdict.UNKNOWN and "either" in found.message and found.fix
+
+
+def limited(joint_limits=(-180, 180), closure_limits=(-180, 180)):
+    lift = parallel_lift()
+    a, b, _ = lift.joints
+    return Linkage("limited", lift.links, [a, b, hinge("d", "ground", "right", 80, 0, joint_limits)],
+                   [Closure("c", "coupler", "right", (80, 0, 40), Y, closure_limits)], drivers=["a"])
+
+
+@pytest.mark.parametrize("mechanism,who", [(limited(joint_limits=(-5, 5)), "d"),
+                                           (limited(closure_limits=(-1, 1)), "c")])
+def test_the_limits_of_undriven_joints_and_closures_count(mechanism, who):
+    with pytest.raises(NoSolution, match=f"{who} .*limits"):
+        mechanism.solve({"a": 45})
+    report = mechanism.check({"a": (-45, 45)})
+    [found] = [d for d in report.diagnostics if d.code == "L005"]
+    assert report.verdict == Verdict.FAIL and f"{who} " in found.message
+
+
+def broken(**change):
+    lift = parallel_lift()
+    given = {"links": lift.links, "joints": lift.joints, "closures": lift.closures, "drivers": ["a"], **change}
+    return Linkage("x", **given)
+
+
+@pytest.mark.parametrize("change,says", [
+    ({"closures": []}, "no loop"),
+    ({"links": ["ground", "left", "coupler", "right", "left"]}, "twice"),
+    ({"drivers": ["a", "a"]}, "twice"),
+    ({"closures": [Closure("a", "coupler", "right", (80, 0, 40), Y)]}, "twice"),
+    ({"links": ["ground", "left", "coupler", "right", "spare"]}, "one root"),
+])
+def test_other_mechanisms_that_make_no_sense_are_refused(change, says):
+    with pytest.raises(ValueError, match=says):
+        broken(**change)
