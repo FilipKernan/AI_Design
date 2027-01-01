@@ -9,7 +9,7 @@ description = "What the CAD stack packages share: reports, joints, units and pri
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
-dependencies = ["numpy>=2", "pyyaml>=6"]
+dependencies = ["numpy>=2", "pyyaml>=6", "trimesh>=4.5"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/cadcore"]
