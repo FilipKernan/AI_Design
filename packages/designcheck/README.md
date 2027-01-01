@@ -87,7 +87,8 @@ again without --fast.
 
 ## What a proof means here
 
-The [Z3](https://github.com/Z3Prover/z3) solver proves statements about your **formulas**, not about the physical part. If a formula is wrong, the proof is worthless, so tie formulas to the CAD with `measured(equals=...)`. That comparison is made at the current values only.
+The [Z3](https://github.com/Z3Prover/z3) solver proves statements about your **formulas**, not about the physical part. If a formula is wrong, the proof is worthless, so tie formulas to the CAD with `measured(equals=...)`. That comparison is made at the current values only. `prove` covers every value in each parameter's range, but does not
+add the tolerances on top of it.
 
 Formulas can use `+ - * /` and whole-number powers. Sine, square root and similar aren't supported yet. If the solver runs out of time it reports D031, never a pass.
 

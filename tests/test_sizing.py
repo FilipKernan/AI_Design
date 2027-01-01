@@ -1,6 +1,7 @@
 import csv
 
 import pytest
+import yaml
 
 from fits import FitError, drawn_size, learn, load_calibration
 from fits.cli import main
@@ -87,3 +88,20 @@ def test_command_line_reports_errors_as_json(tmp_path, capsys):
     assert '"calibrated": false' in capsys.readouterr().out
     assert main(["learn", str(tmp_path / "missing.csv")]) == 1
     assert "error" in capsys.readouterr().err
+
+
+def _raw_sheet(path, rows, encoding="utf-8"):
+    head = "printer,filament,direction,kind,nominal,drawn,repeat,measured,feel\n"
+    path.write_text(head + "".join(f"p1p,petg,flat,hole,3,{d},{r},{m},\n" for d, r, m in rows), encoding=encoding)
+    return path
+
+
+def test_one_print_of_three_offsets_is_not_three_repeats(tmp_path):
+    sheet = _raw_sheet(tmp_path / "s.csv", [(3.0, 1, 2.9), (3.1, 2, 3.0), (3.2, 3, 3.1)])
+    [path] = learn([sheet], tmp_path)
+    assert yaml.safe_load(path.read_text())["features"][0]["repeats"] == 1
+
+
+def test_a_sheet_saved_by_excel_with_a_bom_is_read(tmp_path):
+    sheet = _raw_sheet(tmp_path / "s.csv", [(3.0, r, 2.9) for r in (1, 2, 3)], encoding="utf-8-sig")
+    assert learn([sheet], tmp_path)
