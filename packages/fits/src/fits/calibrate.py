@@ -20,7 +20,7 @@ def learn(sheets: list[str | Path], out_dir: str | Path) -> list[Path]:
     """
     groups: dict = defaultdict(lambda: defaultdict(list))
     for sheet in sheets:
-        with open(sheet, newline="") as fh:
+        with open(sheet, newline="", encoding="utf-8-sig") as fh:  # Excel adds a BOM
             for n, row in enumerate(csv.DictReader(fh), start=2):
                 text = (row["measured"] or "").strip()
                 feel = (row.get("feel") or "").strip().lower()
@@ -40,14 +40,16 @@ def learn(sheets: list[str | Path], out_dir: str | Path) -> list[Path]:
     for (printer, filament), features in groups.items():
         rows = []
         for (direction, kind, nominal), pts in sorted(features.items()):
-            by_drawn = defaultdict(list)
-            for drawn, _, tight in pts:
+            by_drawn, prints = defaultdict(list), defaultdict(set)
+            for drawn, repeat, tight in pts:
                 by_drawn[drawn].append(tight)
+                prints[drawn].add(repeat)
             rows.append({
                 "direction": direction, "kind": kind, "size": nominal,
                 "error": round(median(t for *_, t in pts), 3),
                 "spread": round(max(max(v) - min(v) for v in by_drawn.values()), 3),
-                "repeats": len({r for _, r, _ in pts}), "readings": len(pts),
+                "repeats": min(map(len, prints.values())),  # every size needs its repeats
+                "readings": len(pts),
             })
         out = Path(out_dir)
         out.mkdir(parents=True, exist_ok=True)
