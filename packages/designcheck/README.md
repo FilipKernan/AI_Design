@@ -99,3 +99,8 @@ Formulas can use `+ - * /` and whole-number powers. Sine, square root and simila
 From the repo root: `uv run pytest packages/designcheck/tests`
 
 Apache-2.0.
+
+## MCP
+
+Install with the `mcp` extra and run `designcheck-mcp`. It has `check_design` (which runs the file) and
+`check_clashes` (part mesh files and joints). Verdicts match the command line's.

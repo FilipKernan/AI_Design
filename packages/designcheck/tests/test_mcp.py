@@ -7,8 +7,8 @@ import trimesh
 from designcheck.cli import main
 from designcheck.mcp_server import server
 
-DESIGN = "from designcheck.design import Design\nd = Design('plate')\nw = d.param('w', 10, 'mm')\n" \
-         "d.require('wide', w >= {least} * d.mm)\n"
+DESIGN = "from designcheck.design import Design\nfrom designcheck.expr import mm\nd = Design('plate')\n" \
+         "w = d.param('w', 10 * mm, min=5 * mm, max=30 * mm)\nd.require(w >= {least} * mm, 'wide')\n"
 
 
 def call(name, **args):

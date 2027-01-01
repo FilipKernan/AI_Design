@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import trimesh
+from cadcore.report import CheckRun, Diagnostic, Report, Severity, Verdict
 from cadcore.joint import RotatingJoint
 from cadcore.mesh import sealed
 
@@ -64,6 +65,18 @@ class ClashReport:
     @property
     def ok(self) -> bool:
         return not self.clashes
+
+    def to_report(self, subject: str = "clearance") -> Report:
+        """The shared report, with the codes the motion check in a Design uses."""
+        method = "sampled" if self.sampled else "conservative"
+        found = [Diagnostic("D060", Verdict.FAIL, str(c), location=c.location, method=method, source=f"{c.a}/{c.b}",
+                            fix="move the parts apart, or narrow the joint's range") for c in self.clashes]
+        if self.sampled:
+            pairs = ", ".join(f"{a}/{b}" for a, b in self.sampled)
+            found.append(Diagnostic("D061", Verdict.PASS, f"{pairs} checked at sampled poses only, so a clash could "
+                                    "be missed", Severity.WARNING, method=method, source=pairs,
+                                    fix="move one joint at a time for a check that misses nothing"))
+        return Report(subject, (CheckRun("clearance", method, tuple(found)),))
 
     def __str__(self) -> str:
         text = "\n".join(map(str, self.clashes)) or "no clashes"
