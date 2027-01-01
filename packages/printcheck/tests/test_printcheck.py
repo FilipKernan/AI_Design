@@ -283,3 +283,12 @@ def test_a_hollow_part_is_not_called_inside_out():
     inner.invert()
     r = check(trimesh.util.concatenate([trimesh.creation.box((20, 20, 20)), inner]), P1P, "pla")
     assert "mesh" not in kinds(r, "error")
+
+
+@pytest.mark.parametrize("shape", ["sphere", "cone", "rounded box"])
+def test_a_valid_curved_part_is_not_said_to_have_holes(shape):
+    from build123d import Box, Cone, Sphere, fillet
+
+    part = {"sphere": lambda: Sphere(10), "cone": lambda: Cone(10, 0, 20),
+            "rounded box": lambda: fillet(Box(20, 20, 10).edges(), 2)}[shape]()
+    assert "mesh" not in kinds(check(part, P1P, "pla"), "error")
