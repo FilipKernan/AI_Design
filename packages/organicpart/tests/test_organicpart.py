@@ -161,10 +161,10 @@ def test_two_files_of_the_same_name_keep_each_others_meshes(tmp_path):  # H8
     assert not (out / "left.stl").exists() and (out / "right.stl").exists()
 
 
-@pytest.mark.parametrize("inside", [Box(30, 2, 2), Sphere(3)], ids=["a bar through it", "a ball inside it"])
-def test_a_solid_in_another_solids_cavity_is_kept(inside):  # H9
+@pytest.mark.parametrize("inside,floats", [(Box(30, 2, 2), False), (Sphere(3), True)], ids=["a bar", "a ball"])
+def test_a_solid_in_another_solids_cavity_is_kept(inside, floats):  # H9
     result = build(Recipe("c", Compound([Box(20, 20, 20) - Box(16, 16, 16), inside])))
-    if inside.volume < 200:  # the ball floats free, which is two pieces, not a silent loss
+    if floats:  # the ball floats free, which is two pieces, not a silent loss
         assert result.report.verdict == Verdict.FAIL and "2 pieces" in str(result.report)
     else:  # the bar joins the walls: shell 3904 + bar 120 - the 16 they share
         assert result.mesh.volume == pytest.approx(4008, rel=1e-6)
