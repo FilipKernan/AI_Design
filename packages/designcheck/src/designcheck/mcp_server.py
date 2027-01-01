@@ -19,6 +19,15 @@ def check_design(file_path: str, fast: bool = False) -> dict:
     return answer_apart(file_path, fast)
 
 
+@server.tool()
+def sweep_design(file_path: str) -> dict:
+    """Build every Design in a Python file at its range limits and random sizes, to find CAD that breaks.
+
+    This runs the file. Passing covers only the sizes tried.
+    """
+    return answer_apart(file_path, swept=True)
+
+
 def _load(parts: dict[str, str]):
     import trimesh
 
