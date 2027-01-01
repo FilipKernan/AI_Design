@@ -104,3 +104,17 @@ Apache-2.0.
 
 Install with the `mcp` extra and run `designcheck-mcp`. It has `check_design` (which runs the file) and
 `check_clashes` (part mesh files and joints). Verdicts match the command line's.
+
+## Parameter sweep
+
+`designcheck part.py --sweep` (or the `sweep_design` MCP tool) builds the geometry with each parameter at its
+limits, at the corners of the ranges and at 10 random sizes. It also runs the normal check at the sizes as
+written. Other sizes that break a requirement are skipped, and the report says how many were built.
+Passing covers only the sizes tried.
+
+| Code | Means |
+| --- | --- |
+| `D080` | building or measuring raised an error at some size |
+| `D081` | a geometry check fails at some size |
+| `D082` | there was nothing to build, or fewer than 5 sizes (unknown) |
+| `D083` | a check couldn't be decided at some size, or a tool is missing (unknown) |

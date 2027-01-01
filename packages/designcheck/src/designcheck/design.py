@@ -35,6 +35,10 @@ HOW_TO_FIX = {
     "D071": "change the sketch: dimension or constrain what can still move",
     "D072": "change the rough sketch or a dimension so the outline keeps its shape",
     "D073": "change the rough sketch to sit closer to the dimensions",
+    "D080": "build the part at that size and fix the geometry, or narrow the range",
+    "D081": "build the part at that size and fix the geometry, or narrow the range",
+    "D082": "add a geometry check, or widen a range so some size meets the requirements",
+    "D083": "install the tool or fix what is named, then sweep again",
 }
 UNDECIDED = ("D001", "D002", "D031", "D042", "D073")  # not a pass, and not shown to fail either
 
@@ -57,6 +61,10 @@ EXPLAIN = {
     "D071": "The sketch can still move: it needs more dimensions or constraints.",
     "D072": "The sketch solves, but flipped or with an outline that crosses itself.",
     "D073": "The sketch solver found no answer, so this is unknown. Treat it as not passed.",
+    "D080": "In a sweep, building or measuring the geometry raised an exception at another size.",
+    "D081": "In a sweep, a geometry check fails at another size.",
+    "D082": "A sweep found nothing or too little to build, so this is unknown.",
+    "D083": "In a sweep, a check couldn't be decided at some size, so this is unknown.",
 }
 
 
