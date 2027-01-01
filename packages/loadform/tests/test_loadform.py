@@ -44,12 +44,13 @@ def test_pads_stay_solid_and_spaces_stay_empty():
 
 
 def test_unsupported_cells_are_counted():
-    solid = np.zeros((5, 1, 3), bool)
+    solid = np.zeros((7, 1, 3), bool)
     solid[0, 0, :] = True          # a post standing on the bed
     solid[1, 0, 1] = True          # 45 degrees off the post's foot: fine
-    solid[3, 0, 2] = True          # in mid-air
+    solid[3, 0, 2] = True          # in mid-air, unless the print is upside down
+    solid[6, 0, 0] = True          # on the bed, unless the print is upside down
     assert unsupported(solid, "+z", 45) == 1
-    assert unsupported(solid, "-z", 45) == 2  # upside down, the post's top is the bed
+    assert unsupported(solid, "-z", 45) == 1
 
 
 def test_the_overhang_limit_removes_what_would_need_support(arm):
@@ -61,7 +62,7 @@ def test_the_overhang_limit_removes_what_would_need_support(arm):
     ({"fraction": 0}, "fraction"), ({"e_mpa": -1}, "e_mpa"), ({"cell": 3}, "whole number"), ({"fixed": []}, "fixed"),
     ({"loads": []}, "load"), ({"up": "z"}, "up"), ({"cell": 0.2}, "cells"), ({"filament": "wood"}, "wood"),
     ({"loads": [Load(Region((90, 0, 0), (91, 1, 1)), (0, 0, -1))]}, "no point"),
-    ({"keep_out": [TIP]}, "keep_out"),
+    ({"keep_out": [TIP]}, "keep_out"), ({"keep_out": [Region((38, 0, 0), (40, 5, 3))]}, "inside keep_out"),
 ])
 def test_bad_input_is_refused(change, says):
     with pytest.raises(ValueError, match=says):
@@ -78,7 +79,7 @@ def test_command_line_writes_the_mesh_only_when_it_passes_and_prints_clean_json(
     text = ("from loadform.study import Load, Region, Study\n"
             "s = Study('{name}', size=(8, 2, 4), cell=1.0, fixed=[Region((0, 0, 0), (0, 2, 4))],\n"
             "          loads=[Load(Region((8, 0, 0), (8, 2, 1)), (0, 0, -1))], e_mpa=2000, filament='petg',\n"
-            "          fraction=0.6, iterations=5{more})\n")
+            "          fraction=0.6, iterations=30{more})\n")
     good, bad, out = tmp_path / "good.py", tmp_path / "bad.py", tmp_path / "out"
     good.write_text(text.format(name="ok", more=""))
     bad.write_text(text.format(name="cut", more=", keep_out=[Region((3, 0, 0), (5, 2, 4))]"))
