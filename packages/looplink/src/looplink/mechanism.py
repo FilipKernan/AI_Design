@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from cadcore.joint import Closure, RotatingJoint
@@ -17,6 +17,7 @@ from scipy.optimize import least_squares
 
 TOLERANCE = 0.001  # mm a loop may be open
 STEP = 2.0         # degrees the motors move between solves
+SPACING = 0.5      # degrees the motors must have moved to tell which way a mechanism is going
 ARM = 10.0         # mm along a closure's axis to its second point, which makes it a hinge
 FREE = 1e-6        # a singular value this small beside the largest means something can still move
 NEAR_LOCK = 0.05   # and below this the motors are losing control
@@ -37,6 +38,8 @@ class Pose:
     gap: float                # mm, the widest a loop is open
     margin: float             # smallest over largest singular value: 0 is locked up or loose
     past_lock_up: bool = False  # the way here went through one, where either arrangement was possible
+    # Up to two earlier positions on the way here, oldest first, so a solve from here knows which way it was going.
+    trail: tuple[dict[str, float], ...] = field(default=(), repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -146,17 +149,31 @@ class Linkage:
         came_from = {n: angles[n] for n in self.drivers}
         steps = max(1, math.ceil(max((abs(driven[n] - came_from[n]) for n in self.drivers), default=0) / STEP))
         passed = bool(start and start.past_lock_up)
-        before = None
+        trail = list(start.trail) if start else []
         for i in range(1, steps + 1):
             here = {n: came_from[n] + (driven[n] - came_from[n]) * i / steps for n in self.drivers}
-            # Carry on the way it was going, which keeps the same arrangement where two of them cross.
-            guess = angles if before is None else {n: 2 * angles[n] - before[n] for n in angles}
-            found = self._close(here, guess)
+            found = self._close(here, self._predict(trail, angles, here))
             passed = passed or self._locks_between(angles, found)
-            before, angles = angles, found
+            if not trail or self._travel(trail[-1], angles) >= SPACING:
+                trail = [*trail[-1:], angles]
+            angles = found
             self._within_limits(angles, here)
         margin = self._margin(angles)
-        return Pose(angles, self._gap(self._residuals(angles)), margin, passed)
+        return Pose(angles, self._gap(self._residuals(angles)), margin, passed, tuple(trail))
+
+    def _travel(self, here: dict, there: dict) -> float:
+        """How far the motors are apart between two positions, degrees."""
+        return math.hypot(*(there[n] - here[n] for n in self.drivers))
+
+    def _predict(self, trail: list[dict], angles: dict, driven: dict) -> dict:
+        """Carry on the way it was going, which keeps the same arrangement where two of them cross."""
+        for before in reversed(trail):
+            if self._travel(before, angles) >= SPACING:  # nearer than this, solver noise swamps the direction
+                went = {n: angles[n] - before[n] for n in self.drivers}
+                goes = {n: driven[n] - angles[n] for n in self.drivers}
+                ratio = sum(went[n] * goes[n] for n in self.drivers) / sum(v * v for v in went.values())
+                return {n: angles[n] + ratio * (angles[n] - before[n]) for n in angles}
+        return angles
 
     def _margin(self, angles: dict) -> float:
         if not self._free:
