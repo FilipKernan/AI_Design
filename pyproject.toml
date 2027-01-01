@@ -43,3 +43,11 @@ cadcore = { workspace = true }
 [tool.pytest.ini_options]
 testpaths = ["tests", "packages/printcheck/tests", "packages/designcheck/tests", "packages/sketchsolve/tests", "packages/cadcore/tests"]
 pythonpath = ["."]
+
+[tool.importlinter]
+root_packages = ["cadcore", "printcheck", "fits", "sketchsolve", "designcheck"]
+
+[[tool.importlinter.contracts]]
+name = "designcheck may use the other packages; they stay independent; cadcore uses none of them"
+type = "layers"
+layers = ["designcheck", "printcheck | fits | sketchsolve", "cadcore"]
