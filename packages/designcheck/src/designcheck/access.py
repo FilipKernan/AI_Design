@@ -38,6 +38,8 @@ class Screw:
 
     def __post_init__(self):
         _direction(self.name, self.out)
+        if len(self.head) != 3 or not all(map(math.isfinite, self.head)):
+            raise ValueError(f"{self.name}: `head` needs a point, such as (0, 0, 5)")
         if self.size not in HEX_KEYS:
             raise ValueError(f"{self.name}: no hex key for {self.size!r}; use one of {', '.join(HEX_KEYS)}")
 
@@ -46,11 +48,13 @@ class Screw:
 class Insert:
     part: str
     out: tuple[float, float, float]   # the way it comes out, the reverse of how it goes in
-    travel: float                     # how far out to start
+    travel: float                     # how far out to start, at least; it goes on until clear
     past: tuple[str, ...] | None = None  # the parts already there; all the others if not given
 
     def __post_init__(self):
         _direction(self.part, self.out)
+        if self.part in (self.past or ()):
+            raise ValueError(f"{self.part}: `past` names the part itself; list only the parts already there")
         if not (self.travel > 0 and math.isfinite(self.travel)):
             raise ValueError(f"{self.part}: travel must be greater than 0, got {self.travel}")
 
@@ -95,14 +99,18 @@ class InsertCheck:
         for insert in self.inserts:
             others = insert.past if insert.past is not None else [n for n in self.meshes if n != insert.part]
             axis = _direction(insert.part, insert.out)
-            steps = math.ceil(insert.travel / STEP)
+            part = self.meshes[insert.part]
             for name in others:
+                # Go on until the part is past the other one, however short `travel` was.
+                clear = float((self.meshes[name].vertices @ axis).max() - (part.vertices @ axis).min())
+                travel = max(insert.travel, clear)
+                steps = math.ceil(travel / STEP)
                 for i in range(steps, -1, -1):
-                    moved = self.meshes[insert.part].copy()
-                    moved.apply_translation(axis * insert.travel * i / steps)
+                    moved = part.copy()
+                    moved.apply_translation(axis * travel * i / steps)
                     if (at := _overlap(moved, self.meshes[name])) is not None:
                         out.append(Diagnostic("D101", Verdict.FAIL, f"{insert.part} runs into {name} on its way in, "
-                                              f"{insert.travel * i / steps:.1f} mm from home",
+                                              f"{travel * i / steps:.1f} mm from home",
                                               location=tuple(map(float, at)), method=self.method, source=insert.part,
                                               fix="change the way it goes in, the order, or the parts"))
                         break

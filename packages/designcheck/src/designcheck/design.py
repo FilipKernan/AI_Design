@@ -547,7 +547,8 @@ class AccessCheck(GeometryCheck):
         from .access import check_access
 
         report = check_access(**self.assembly(SimpleNamespace(**env)))
-        return [Diagnostic(d.code, "error", f"{self.name}: {d.message}", [self.span], data={"location": d.location})
+        return [Diagnostic(d.code, d.severity.value, f"{self.name}: {d.message}", [self.span],
+                           data={"location": d.location, "verdict": d.verdict.value, "fix": d.fix})
                 for d in report.diagnostics]
 
 
