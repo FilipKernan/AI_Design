@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -118,3 +119,71 @@ def test_a_whole_study_curves_a_gentle_cover(pancake):
 
 def test_a_machine_command_with_a_bare_axis_letter_is_not_a_number():
     assert read("M17 E Z\nG28 E\n" + gcode(2)).total == pytest.approx(2, rel=1e-4)
+
+
+def test_the_start_codes_load_line_is_not_counted_against_the_part():
+    """Orca's total includes the line it draws along the bed before the part; its flushes in place it leaves out."""
+    part = 100.0  # mm of filament, too little for a total rounded to 0.01 cm3 to agree within 2%
+    text = ("M83\n; FEATURE: Custom\nG1 E50 F200\nG0 X240 E15 F4800\nG0 Y11 E0.7\nG0 E0.2\n"
+            f"; FEATURE: Sparse infill\nG1 X1 E{part}\n; filament_diameter = 1.75\n"
+            f"; filament used [mm] = {part + 15.7:.2f}\n; filament used [cm3] = {0.28:.2f}\n")
+    use = read(text)
+    assert use.total == pytest.approx(use.claimed, rel=1e-4) == pytest.approx(part * MM3_PER_MM / 1000, rel=1e-4)
+
+
+def run_recorded(monkeypatch, curved):
+    """What the engine is asked to do, without running it."""
+    seen = {}
+
+    def run(args, **_):
+        seen["args"] = args
+        out, report = (args[args.index(flag) + 1] for flag in ("-o", "--json"))
+        folder = Path(next(a for a in args if a.endswith(":/work")).removesuffix(":/work"))
+        (folder / Path(out).name).write_text(gcode(1))
+        (folder / Path(report).name).write_text('{"totals": {}}')
+        return type("Done", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    slicer = PancakeSlicer("bambu_p1p", "petg", command=None)
+    slicer.command = None
+    monkeypatch.setattr(PancakeSlicer, "available", lambda self: True)
+    monkeypatch.setattr("printtune.pancake.subprocess.run", run)
+    slicer.tops(trimesh.creation.box((20, 20, 10)), Settings("grid", 15, 2), curved)
+    return seen["args"]
+
+
+@pytest.mark.parametrize("curved", [False, True])
+def test_overhangs_get_support(monkeypatch, curved):
+    args = run_recorded(monkeypatch, curved)
+    assert "enable_support=1" in args and "support_threshold_angle=45" in args
+
+
+def test_the_container_sees_the_files_at_a_path_any_system_can_mount(monkeypatch):
+    args = run_recorded(monkeypatch, False)
+    assert args[-1] == "/work/part.stl" and args[args.index("-o") + 1] == "/work/part.gcode"
+
+
+@pytest.mark.parametrize("missing", ["flat", "curved"])
+def test_a_top_error_it_did_not_measure_keeps_it_flat(missing):
+    class Unmeasured(FakePancake):
+        def tops(self, mesh, settings, curved):
+            found = super().tops(mesh, settings, curved)
+            return replace(found, rms_mm=None) if curved == (missing == "curved") else found
+
+    result = tune(study(), Unmeasured())
+    assert not result.best.top.curved and "measure" in result.best.top.why and result.best.gcode
+    assert result.report.verdict == Verdict.PASS
+
+
+def test_pancake_supports_a_bar_in_mid_air(pancake):
+    bar = trimesh.boolean.union([trimesh.creation.box((10, 10, 30), trimesh.transformations.translation_matrix((0, 0, 15))),
+                                 trimesh.creation.box((60, 10, 5), trimesh.transformations.translation_matrix((0, 0, 32)))])
+    bar.apply_translation((128, 128, 0))
+    for curved in (False, True):
+        assert "Support" in read(pancake.tops(bar, Settings("grid", 15, 2), curved).gcode).by_type
+
+
+@pytest.mark.parametrize("size", [(10, 10, 2), (20, 20, 10)])
+def test_a_small_parts_plastic_adds_up(pancake, size):
+    mesh = trimesh.creation.box(size, trimesh.transformations.translation_matrix((128, 128, size[2] / 2)))
+    use = read(pancake.slice(mesh, Settings("grid", 15, 2)))
+    assert use.total == pytest.approx(use.claimed, rel=0.02)
