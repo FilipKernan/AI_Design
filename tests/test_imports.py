@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parent.parent
-PACKAGES = ("cadcore", "printcheck", "fits", "sketchsolve", "designcheck", "drawbrief", "robotexport", "looplink", "organicpart", "loadform")
+PACKAGES = ("cadcore", "printcheck", "fits", "sketchsolve", "designcheck", "drawbrief", "robotexport", "looplink", "organicpart", "loadform", "printtune")
 
 
 def lint(extra_path=None):
@@ -23,7 +23,8 @@ def test_the_repo_keeps_the_direction():
 
 
 @pytest.mark.parametrize("package,imports", [("cadcore", "printcheck"), ("fits", "printcheck"),
-                                             ("printcheck", "designcheck"), ("designcheck", "drawbrief")])
+                                             ("printcheck", "designcheck"), ("designcheck", "drawbrief"),
+                                             ("designcheck", "printtune")])
 def test_a_planted_wrong_import_is_caught(tmp_path, package, imports):
     for name in PACKAGES:
         shutil.copytree(ROOT / "packages" / name / "src" / name, tmp_path / name)
