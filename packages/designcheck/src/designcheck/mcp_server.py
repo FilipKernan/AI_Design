@@ -1,10 +1,12 @@
 """MCP server, so Claude and other LLM apps can check designs and part clashes. Lengths are mm, angles degrees."""
 from __future__ import annotations
 
+from dataclasses import asdict
 from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
 
+from .formulas import FORMULAS, Limit, judge
 from .run import answer_apart, undecided
 
 server = MCPServer("designcheck")
@@ -26,6 +28,27 @@ def sweep_design(file_path: str) -> dict:
     This runs the file. Passing covers only the sizes tried.
     """
     return answer_apart(file_path, swept=True)
+
+
+@server.tool()
+def calculate(formula: str, inputs: dict[str, float], limit: float | None = None, unit: str = "",
+              source: str = "", safety: float = 2) -> dict:
+    """Work out a hand calculation, and judge it if given a limit. Never do this arithmetic yourself.
+
+    formula is one of cantilever_stress, cantilever_deflection, holding_torque, wheel_torque or
+    thread_pullout. Units are mm, g, N, N·mm and MPa. A limit needs its unit and where it came from;
+    for thread_pullout the limit is the load on the thread.
+    """
+    try:
+        if formula not in FORMULAS:
+            raise ValueError(f"no formula {formula!r}; use one of {', '.join(FORMULAS)}")
+        calc = FORMULAS[formula](**inputs)
+        if limit is None:
+            return asdict(calc)
+        report = judge(calc, Limit(limit, unit, source), safety)
+    except (TypeError, ValueError) as e:
+        return undecided(formula, e, "give every input of the formula, and a limit with its unit and source").to_dict()
+    return {**report.to_dict(), "result": asdict(calc)}
 
 
 def _load(parts: dict[str, str]):
