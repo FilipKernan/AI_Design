@@ -68,3 +68,31 @@ def test_the_command_line_and_mcp_give_the_same_odds(tmp_path, capsys):
     reply = asyncio.run(server.call_tool("tolerance_odds", {"file_path": str(f)}))
     from_mcp = json.loads(reply.content[0].text)
     assert from_mcp["verdict"] == "fail" and from_mcp["designs"] == [from_cli]
+
+
+def codes(report):
+    return [d.code for d in report.diagnostics]
+
+
+def broken(how):
+    d = fit(tol=0.01)  # the requirement itself is met by every part
+    if how == "measured":
+        d.measured("built", lambda p: -1, unit=mm, min=0 * mm)
+    elif how == "claim":
+        d.prove(d["hole"] <= 9 * mm, "the hole stays small")
+    else:
+        d._params["hole"].default = 11.0
+    return d
+
+
+@pytest.mark.parametrize("how,code", [("measured", "D040"), ("claim", "D030"), ("range", "D022")])
+def test_a_design_that_fails_its_check_does_not_pass_on_odds(how, code):
+    report = odds(broken(how), samples=500)
+    assert report.verdict == Verdict.FAIL and code in codes(report)
+
+
+def test_failing_within_tolerance_is_left_to_the_odds_and_the_geometry_still_runs():
+    d = fit()  # some parts don't fit, which `check` reports as D021
+    d.measured("built", lambda p: -1, unit=mm, min=0 * mm)
+    report = odds(d, samples=500, need=0.5)
+    assert "D021" not in codes(report) and "D040" in codes(report)
