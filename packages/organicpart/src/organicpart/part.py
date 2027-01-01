@@ -9,18 +9,43 @@ from dataclasses import dataclass
 
 import trimesh
 from cadcore.mesh import sealed
-from cadcore.report import Diagnostic, Report, Verdict, run_checks
+from cadcore.report import Diagnostic, Report, Severity, Verdict, run_checks
 
-ANGLE = 0.1  # radians between neighbouring facets of a curved shape, at most
+ANGLE = 0.1     # radians between neighbouring facets of a curved shape, at most
+MIN_TOL = 0.001  # mm; finer than any printer, and the mesher fails not far below
+CHANGE = 1e-3   # mm3; less than this is no change
 
 
 def _mesh(what: str, shape, tol: float) -> trimesh.Trimesh:
     if isinstance(shape, trimesh.Trimesh):
-        return sealed(shape)
+        return _joined(what, sealed(shape))
     if not hasattr(shape, "tessellate"):
         raise TypeError(f"{what}: give a trimesh mesh or a build123d shape, not a {type(shape).__name__}")
     vertices, faces = shape.tessellate(tol, ANGLE)
-    return sealed(trimesh.Trimesh([tuple(v) for v in vertices], faces))
+    return _joined(what, sealed(trimesh.Trimesh([tuple(v) for v in vertices], faces)))
+
+
+def _joined(what: str, mesh: trimesh.Trimesh) -> trimesh.Trimesh:
+    """Solids that overlap within one input become one; cavities stay empty."""
+    shells = mesh.split(only_watertight=False)
+    if len(shells) < 2 or not all(s.is_watertight and s.is_winding_consistent for s in shells):
+        return mesh  # one shell needs nothing; an open one is reported by InputCheck
+    solids = [s for s in shells if s.volume > 0]
+    cavities = [s.copy() for s in shells if s.volume < 0]
+    if not solids:
+        return mesh
+    for cavity in cavities:
+        cavity.invert()
+    solid = _boolean("union", solids)
+    for cavity in cavities:
+        if abs(_shared(cavity, solid) - cavity.volume) > CHANGE:
+            raise ValueError(f"{what} has a part that is inside out; point its faces outwards")
+    return _boolean("difference", [solid, *cavities])
+
+
+def _shared(a: trimesh.Trimesh, b: trimesh.Trimesh) -> float:
+    both = _boolean("intersection", [a, b])
+    return 0.0 if both.is_empty else float(both.volume)
 
 
 @dataclass(frozen=True)
@@ -35,8 +60,8 @@ class Recipe:
     def __post_init__(self):
         if not (isinstance(self.name, str) and self.name.isidentifier()):
             raise ValueError(f"{self.name!r} can't be a name; use letters, digits and underscores")
-        if not (math.isfinite(self.tol) and self.tol > 0):
-            raise ValueError(f"tol is {self.tol}; give a number above 0")
+        if not (math.isfinite(self.tol) and self.tol >= MIN_TOL):
+            raise ValueError(f"tol is {self.tol}; give a number of {MIN_TOL} mm or more")
         object.__setattr__(self, "body", _mesh("body", self.body, self.tol))
         for field in ("keep_in", "keep_out", "cutters"):
             object.__setattr__(self, field, tuple(_mesh(field, s, self.tol) for s in getattr(self, field)))
@@ -83,11 +108,11 @@ class ConflictCheck(_Check):
         found = []
         for i, pad in enumerate(self.recipe.keep_in):
             for j, space in enumerate(self.recipe.keep_out):
-                shared = _boolean("intersection", [pad, space])
-                if not shared.is_empty and shared.volume > 1e-3:
+                shared = _shared(pad, space)
+                if shared > CHANGE:
                     found.append(self.fail("H002", f"keep_in[{i}] and keep_out[{j}] overlap: it can't be both solid "
                                            "and empty", f"keep_in[{i}]", "move or shrink one of them",
-                                           value=round(float(shared.volume), 3), unit="mm3"))
+                                           value=round(shared, 3), unit="mm3"))
         return found
 
 
@@ -109,6 +134,35 @@ class OnePieceCheck(_Check):
         return []
 
 
+class IdleCheck(_Check):
+    """A hole or space that misses the part is usually in the wrong place."""
+    name = "every cut removes something"
+
+    def __init__(self, recipe, solid):
+        self.recipe, self.solid = recipe, solid
+
+    def run(self):
+        return [Diagnostic("H006", Verdict.PASS, f"{field}[{i}] removes nothing", Severity.WARNING, method=self.method,
+                           source=f"{field}[{i}]", fix="check where it is, or take it out")
+                for field in ("keep_out", "cutters") for i, shape in enumerate(getattr(self.recipe, field))
+                if _shared(shape, self.solid) <= CHANGE]
+
+
+class CavityCheck(_Check):
+    name = "sealed cavities"
+
+    def __init__(self, mesh):
+        self.mesh = mesh
+
+    def run(self):
+        voids = [-m.volume for m in self.mesh.split(only_watertight=False) if m.volume < -CHANGE]
+        if not voids:
+            return []
+        return [Diagnostic("H007", Verdict.PASS, f"{len(voids)} sealed cavity inside the part, which nothing can get "
+                           "into or out of", Severity.WARNING, value=round(float(sum(voids)), 3), unit="mm3",
+                           method=self.method, source="result", fix="open it to the outside if it isn't meant")]
+
+
 def _boolean(kind: str, meshes: list) -> trimesh.Trimesh:
     return getattr(trimesh.boolean, kind)(meshes, engine="manifold") if len(meshes) > 1 else meshes[0].copy()
 
@@ -117,7 +171,8 @@ def build(recipe: Recipe) -> Result:
     checks = run_checks(recipe.name, [InputCheck(recipe)])
     if not checks.ok:
         return Result(checks, None)
-    mesh = _boolean("union", [recipe.body, *recipe.keep_in])
-    mesh = _boolean("difference", [mesh, *recipe.keep_out, *recipe.cutters])
-    report = run_checks(recipe.name, [InputCheck(recipe), ConflictCheck(recipe), OnePieceCheck(mesh)])
+    solid = _boolean("union", [recipe.body, *recipe.keep_in])
+    mesh = _boolean("difference", [solid, *recipe.keep_out, *recipe.cutters])
+    report = run_checks(recipe.name, [InputCheck(recipe), ConflictCheck(recipe), IdleCheck(recipe, solid),
+                                      OnePieceCheck(mesh), CavityCheck(mesh)])
     return Result(report, mesh if report.ok else None)

@@ -31,6 +31,10 @@ a mesh you pass in keeps its own facets.
 | `H003` | nothing is left |
 | `H004` | the result is in more than one piece |
 | `H005` | the result isn't watertight |
+| `H006` | warning: a cutter or empty space removes nothing |
+| `H007` | warning: the part has a sealed cavity |
+
+Solids that overlap inside one input are joined. `tol` must be at least 0.001 mm.
 
 ## Not built yet
 
