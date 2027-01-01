@@ -60,7 +60,7 @@ def test_geometry_left_out_on_request_is_listed():
 
 def test_diagnostics_keep_their_line_and_say_how_to_fix():
     [found] = design(2).check().to_report().diagnostics
-    assert found.code == "D020" and "test_shared_report.py:" in found.source and found.fix
+    assert found.code == "D020" and "test_designcheck_report.py:" in found.source and found.fix
 
 
 @pytest.mark.parametrize("body,code", [
