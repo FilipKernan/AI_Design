@@ -42,6 +42,27 @@ designcheck --explain D021
 
 The command runs the file you give it, so only check files you trust. It exits with 0 for no errors, 1 for errors and 2 for bad input.
 
+## Clashes in motion
+
+Needs the `clash` extra: `pip install ".[clash]"`.
+
+```python
+from designcheck.clash import RotatingJoint, check_clashes
+
+shoulder = RotatingJoint("shoulder", parent="base", child="arm", axis=(0, 0, 1), limits=(-90, 90),
+                         play=0.2, bearing_spacing=20)      # mm, from your fit coupon
+report = check_clashes({"base": base, "arm": arm}, [shoulder], gap=1.0, print_error=0.2)
+print(report)  # arm hits base from 41.0° to 49.0° of shoulder, ...
+
+d.moves("lift", lambda p: (parts_for(p), [shoulder]))      # or as part of a Design
+```
+
+- Parts are build123d shapes or watertight meshes, placed where they sit with every joint at 0°.
+- Every pair is checked unless you list it in `touching=` or `sliding=`.
+- **One joint between two parts:** the joint advances by `spare gap / reach`, so nothing hides between samples.
+- **Two or more:** 500 random poses plus the limit corners. This can miss a clash, and the report says `sampled`.
+- **Not yet:** closed loops, overlap depth, and naming the dimensions behind a clash.
+
 ## What is checked, in order
 
 | Pass | Question | Like |
@@ -50,7 +71,7 @@ The command runs the file you give it, so only check files you trust. It exits w
 | Conflicts | Can the requirements all be true at once? | Rust's "conflicting requirements" |
 | Values | Do these values meet them, within tolerance? | A failed compile, with a suggested fix |
 | Claims | Is it true for every allowed design? | A Lean theorem, or a counterexample |
-| Geometry | Does the real CAD agree, and will it print? | Tests |
+| Geometry | Does the real CAD agree, will it print, and do moving parts clear? | Tests |
 
 Geometry waits until the earlier passes are clean.
 

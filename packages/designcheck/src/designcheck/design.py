@@ -26,6 +26,7 @@ EXPLAIN = {
     "D041": "The geometry and the formula disagree, so results based on the formula can't be trusted.",
     "D042": "Building or measuring the geometry raised an exception.",
     "D050": "printcheck found a printing problem.",
+    "D060": "Two parts hit each other, or come closer than the required gap, somewhere in their motion.",
 }
 
 
@@ -146,6 +147,10 @@ class Design:
     def printable(self, name: str, part, *, printer, filament, **options) -> None:
         """Run printcheck on part(p)."""
         self._measures.append(("print", name, part, printer, filament, options, caller()))
+
+    def moves(self, name: str, assembly, **options) -> None:
+        """Check for clashes in motion. assembly(p) returns (parts, joints); options go to check_clashes."""
+        self._measures.append(("moves", name, assembly, options, caller()))
 
     @staticmethod
     def _need_limit(x) -> None:
@@ -299,7 +304,11 @@ class Design:
         p = SimpleNamespace(**env)
         for kind, name, fn, *rest, span in self._measures:
             try:
-                found += self._run_measure(name, fn, rest, span, env, p) if kind == "measure" else _run_print(name, fn, rest, span, p)
+                if kind == "measure":
+                    found += self._run_measure(name, fn, rest, span, env, p)
+                else:
+                    run = _run_print if kind == "print" else _run_moves
+                    found += run(name, fn, rest, span, p)
             except Exception as e:
                 found.append(Diagnostic("D042", "error", f"{name}: {type(e).__name__}: {e}", [span]))
         return Result(self.name, found, proven, [])
@@ -330,6 +339,14 @@ def _run_print(name, part, rest, span, p) -> list[Diagnostic]:
     return [Diagnostic("D050", i.severity, f"{name}: {i.check}: {i.message}", [span],
                        [] if i.location is None else ["at ({:.1f}, {:.1f}, {:.1f}) mm".format(*i.location)],
                        data={"value": i.value, "limit": i.limit, "location": i.location}) for i in report.issues]
+
+
+def _run_moves(name, assembly, rest, span, p) -> list[Diagnostic]:
+    from .clash import check_clashes
+
+    (options,) = rest
+    report = check_clashes(*assembly(p), **options)
+    return [Diagnostic("D060", "error", f"{name}: {c}", [span], data=asdict(c)) for c in report.clashes]
 
 
 def _exact(x: float):
