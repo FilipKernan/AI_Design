@@ -50,6 +50,8 @@ def check(part, printer, filament, *, nozzle_diameter=None, layer_height=0.2, or
     # Mesh health
     if not mesh.is_watertight:
         add("error", "mesh", "The surface has holes, so the volume and thickness can't be trusted")
+    elif mesh.volume < 0:
+        add("error", "mesh", "The surface is inside out (its normals point inwards), so thickness can't be measured")
 
     # Bed fit
     fits, angle, excess = bed_placement(mesh, printer.build_volume, printer.excluded_areas)
