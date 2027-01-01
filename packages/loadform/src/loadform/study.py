@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import io
 import math
+import warnings
 from dataclasses import dataclass
 
 import numpy as np
@@ -17,10 +18,13 @@ import trimesh
 from cadcore.profiles import load_filament
 from cadcore.report import Diagnostic, Report, Severity, Verdict, run_checks
 from scipy import ndimage
+from scipy.sparse import SparseEfficiencyWarning
 from skimage.measure import marching_cubes
 
 UP = tuple(sign + axis for sign in "+-" for axis in "xyz")
-MAX_CELLS = 50_000  # the direct solver gets slow past this; multigrid isn't wired up yet
+MAX_DIRECT = 12_000  # cells; past this only the multigrid solver is quick enough, and it needs even sides
+MAX_CELLS = 40_000
+SHARPEN = (1, 2, 4, 8, 16)  # each stage pushes part-full cells harder towards full or empty
 EMPTY = 1e-6        # stiffness of an empty cell beside a full one, which keeps the equations solvable
 PENALTY = 3         # makes half-full cells poor value
 SOLID = 0.5         # a cell at least this full is part of the shape
@@ -97,6 +101,8 @@ class Study:
             raise ValueError(f"each side of {self.size} must be a whole number of {self.cell} mm cells")
         if (count := math.prod(self.shape)) > MAX_CELLS:
             raise ValueError(f"that is {count} cells and the limit is {MAX_CELLS}; use a larger cell")
+        if count > MAX_DIRECT and any(n % 2 for n in self.shape):
+            raise ValueError(f"{self.shape} cells: above {MAX_DIRECT}, every side needs an even number of cells")
         load_filament(self.filament)
         if not self.fixed:
             raise ValueError("say where the part is held: fixed is empty")
@@ -173,6 +179,21 @@ class _Pin(pym.Module):
         return np.where(self.empty | self.solid, 0.0, dy)
 
 
+class _Sharpen(pym.Module):
+    """A soft step at half full, steeper as beta grows."""
+
+    def __init__(self):
+        self.beta = SHARPEN[0]
+
+    def __call__(self, x):
+        edge = math.tanh(self.beta / 2)
+        return (edge + np.tanh(self.beta * (x - 0.5))) / (2 * edge)
+
+    def _sensitivity(self, dy):
+        slope = 1 - np.tanh(self.beta * (self.sig_in[0].state - 0.5)) ** 2
+        return dy * self.beta * slope / (2 * math.tanh(self.beta / 2))
+
+
 class _Stiffness(pym.Module):
     """Part-full cells are penalised, so the answer tends to full or empty."""
 
@@ -216,7 +237,10 @@ class _Problem:
         stiffness = _Stiffness()(density)
         matrix = pym.AssembleStiffness(self.domain, bc=self.fixed_dofs, e_modulus=self.study.e_mpa,
                                        poisson_ratio=0.35)(stiffness)
-        moved = pym.LinSolve()(matrix, self.force)
+        solver = None  # pyMOTO picks a direct one
+        if not any(n % 2 for n in self.study.shape):
+            solver = pym.solvers.CG(preconditioner=pym.solvers.GeometricMultigrid(self.domain), tol=1e-6)
+        moved = pym.LinSolve(solver=solver)(matrix, self.force)
         return pym.EinSum("ij,ij->")(moved, self.force)
 
 
@@ -247,7 +271,8 @@ def _solve(study: Study) -> np.ndarray:
     pin = lambda: _Pin(problem.flat(pads), problem.flat(study.marked(study.keep_out)))
     with pym.Network() as network:
         design = pym.Signal("x", state=np.full(problem.domain.nel, float(study.fraction)))
-        shape = pin()(pym.DensityFilter(problem.domain, radius=1.5)(design))
+        sharpen = _Sharpen()
+        shape = pin()(sharpen(pym.DensityFilter(problem.domain, radius=1.5)(design)))
         if study.overhang_limit:
             angle = load_filament(study.filament).max_overhang_angle
             shape = pin()(pym.OverhangFilter(problem.domain, direction=study.up, overhang_angle=angle)(shape))
@@ -256,7 +281,11 @@ def _solve(study: Study) -> np.ndarray:
         goal = pym.MathExpression(f"100 * inp0 / {start!r}")(bending)
         used = pym.EinSum("i->")(shape)
         excess = pym.MathExpression(f"10 * (inp0 / {study.fraction * problem.domain.nel!r} - 1)")(used)
-    pym.minimize_mma(design, [goal, excess], network, maxit=study.iterations, move=0.2, verbosity=0)
+    for stage, beta in enumerate(SHARPEN):
+        sharpen.beta = beta
+        left = (study.iterations + stage) // len(SHARPEN)  # the stages add up to `iterations`
+        if left:
+            pym.minimize_mma(design, [goal, excess], network, maxit=left, move=0.2, verbosity=0)
     network.response()
     return problem.grid(np.clip(shape.state, 0, 1))
 
@@ -323,7 +352,8 @@ class SettledCheck(_Check):
 
 
 def optimize(study: Study) -> Result:
-    with contextlib.redirect_stdout(io.StringIO()):  # pyMOTO prints as it goes, which would spoil JSON output
+    with contextlib.redirect_stdout(io.StringIO()), warnings.catch_warnings():  # pyMOTO prints as it goes,
+        warnings.simplefilter("ignore", SparseEfficiencyWarning)               # which would spoil JSON output
         density = _solve(study)
     checks = [JoinedCheck(study, density), OverhangCheck(study, density), SettledCheck(study, density)]
     report = run_checks(study.name, checks)

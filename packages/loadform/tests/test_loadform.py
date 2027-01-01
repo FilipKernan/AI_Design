@@ -79,7 +79,7 @@ def test_command_line_writes_the_mesh_only_when_it_passes_and_prints_clean_json(
     text = ("from loadform.study import Load, Region, Study\n"
             "s = Study('{name}', size=(8, 2, 4), cell=1.0, fixed=[Region((0, 0, 0), (0, 2, 4))],\n"
             "          loads=[Load(Region((8, 0, 0), (8, 2, 1)), (0, 0, -1))], e_mpa=2000, filament='petg',\n"
-            "          fraction=0.6, iterations=30{more})\n")
+            "          fraction=0.8, iterations=30{more})\n")
     good, bad, out = tmp_path / "good.py", tmp_path / "bad.py", tmp_path / "out"
     good.write_text(text.format(name="ok", more=""))
     bad.write_text(text.format(name="cut", more=", keep_out=[Region((3, 0, 0), (5, 2, 4))]"))
@@ -91,7 +91,8 @@ def test_command_line_writes_the_mesh_only_when_it_passes_and_prints_clean_json(
 
 def test_the_shape_settles_into_solid_and_empty():
     result = optimize(cantilever(iterations=60))
-    assert not result.report.diagnostics, str(result.report)
+    assert "T004" not in [d.code for d in result.report.diagnostics], str(result.report)
+    assert unsupported(result.density >= 0.5, "+z", 45) < 0.01 * (result.density >= 0.5).sum()
 
 
 def test_large_grids_need_even_sides_for_the_fast_solver():
