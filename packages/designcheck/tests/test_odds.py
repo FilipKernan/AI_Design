@@ -31,7 +31,7 @@ def test_the_odds_match_the_sum_of_two_uniform_errors():
 def test_odds_that_are_good_enough_pass_and_say_what_they_are():
     report = odds(fit(), samples=5000, need=0.8)
     assert report.verdict == Verdict.PASS and report.diagnostics == []
-    assert report.checks[0].method == "sampled" and "% of 5000" in report.checks[0].name
+    assert report.checks[-1].method == "sampled" and "% of 5000" in report.checks[-1].name
 
 
 def test_the_same_seed_gives_the_same_odds():

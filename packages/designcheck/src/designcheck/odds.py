@@ -1,11 +1,13 @@
-"""How often parts made within their tolerances meet the requirements.
+"""How often parts made within their tolerances meet the requirements, after the normal check of the written sizes.
 
 Every toleranced parameter is drawn at once, evenly across plus or minus its tolerance. `check` asks
 whether any allowed part can fail; this asks how many do.
 """
 from __future__ import annotations
 
+import copy
 import random
+from dataclasses import replace
 
 from cadcore.report import Diagnostic, Report, Verdict, run_checks
 
@@ -56,4 +58,9 @@ def odds(design: Design, samples: int = SAMPLES, need: float = NEED, seed: int =
         raise ValueError(f"use at least {FEWEST} samples, got {samples}")
     if not 0 < need <= 1:
         raise ValueError(f"the share of parts needed must be over 0 and at most 1, got {need}")
-    return run_checks(design.name, [OddsCheck(design, samples, need, seed)])
+    # Everything else `check` asks, at the sizes as written. Parts that miss within tolerance are the odds' job.
+    exact = copy.copy(design)
+    exact._params = {name: replace(p, tol=0.0) for name, p in design._params.items()}
+    written = exact.check().to_report()
+    sampled = run_checks(design.name, [OddsCheck(design, samples, need, seed)])
+    return Report(design.name, (*written.checks, *sampled.checks), written.skipped)

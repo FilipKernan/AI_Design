@@ -139,4 +139,5 @@ These are for straight, simple shapes. Printed strength depends on your filament
 
 `designcheck part.py --odds` (or the `tolerance_odds` MCP tool) draws every toleranced parameter at once,
 evenly across plus or minus its tolerance, 10,000 times. Under 99% meeting every requirement is `D092`;
-nothing to vary or meet is `D093` (unknown). It uses the requirements only, not the geometry checks.
+nothing to vary or meet is `D093` (unknown). It also runs the normal check at the sizes as written, without
+tolerances. The odds themselves count the requirements only, not the geometry checks.
