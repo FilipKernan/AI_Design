@@ -7,7 +7,12 @@ license = "Apache-2.0"
 dependencies = ["fits", "printcheck[cad,mcp]", "designcheck[print,clash,sketch]", "sketchsolve", "cadcore"]
 
 [dependency-groups]
-dev = ["pytest>=8", "numpy", "matplotlib"]
+dev = [
+    "pytest>=8",
+    "numpy",
+    "matplotlib",
+    "import-linter>=2.18",
+]
 # Everything the spec has tested. Install with: uv sync --group full
 full = [
   "bd_warehouse==0.4.0",
