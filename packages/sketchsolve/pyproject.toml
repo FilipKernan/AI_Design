@@ -1,0 +1,15 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "sketchsolve"
+version = "0.1.0"
+description = "2D sketches defined by constraints, solved with FreeCAD's PlaneGCS into build123d faces"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.13,<3.14"
+dependencies = ["planegcs==0.9.6", "build123d==0.13.0"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sketchsolve"]

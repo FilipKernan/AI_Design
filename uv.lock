@@ -8,6 +8,7 @@ members = [
     "designcheck",
     "fits",
     "printcheck",
+    "sketchsolve",
 ]
 
 [[package]]
@@ -215,9 +216,10 @@ name = "cadstack"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
-    { name = "designcheck", extra = ["clash", "print"] },
+    { name = "designcheck", extra = ["clash", "print", "sketch"] },
     { name = "fits" },
     { name = "printcheck", extra = ["cad", "mcp"] },
+    { name = "sketchsolve" },
 ]
 
 [package.dev-dependencies]
@@ -241,9 +243,10 @@ full = [
 
 [package.metadata]
 requires-dist = [
-    { name = "designcheck", extras = ["print", "clash"], editable = "packages/designcheck" },
+    { name = "designcheck", extras = ["print", "clash", "sketch"], editable = "packages/designcheck" },
     { name = "fits", editable = "packages/fits" },
     { name = "printcheck", extras = ["cad", "mcp"], editable = "packages/printcheck" },
+    { name = "sketchsolve", editable = "packages/sketchsolve" },
 ]
 
 [package.metadata.requires-dev]
@@ -546,6 +549,9 @@ dev = [
 print = [
     { name = "printcheck" },
 ]
+sketch = [
+    { name = "sketchsolve" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -555,10 +561,11 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'" },
     { name = "python-fcl", marker = "extra == 'clash'", specifier = ">=0.7" },
     { name = "scipy", marker = "extra == 'clash'" },
+    { name = "sketchsolve", marker = "extra == 'sketch'", editable = "packages/sketchsolve" },
     { name = "trimesh", marker = "extra == 'clash'", specifier = ">=4.5" },
     { name = "z3-solver", specifier = ">=4.13" },
 ]
-provides-extras = ["print", "clash", "dev"]
+provides-extras = ["print", "clash", "sketch", "dev"]
 
 [[package]]
 name = "embreex"
@@ -1783,6 +1790,21 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/bd/4e/3c45c33e00a77996c4b1cb707929f833ba7b1d522ee29f882512c330676d/scipy-1.18.1-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:e3b417bf8c2c7c16e8f58ad91db17783ec911ac16e7b50eb6eab6e809b4f5b07", size = 37457323, upload-time = "2026-08-21T23:25:12.483Z" },
     { url = "https://files.pythonhosted.org/packages/93/0e/e0348fbc0dbab65c114cf78957e7dfeb49f8e8b556b4d930cc12ff195e18/scipy-1.18.1-cp313-cp313-win_amd64.whl", hash = "sha256:559ed65f60c1af5a03f3912605a1b5114f522c7c32fb23c3376ae8f03219fe28", size = 36622841, upload-time = "2026-08-21T23:25:18.722Z" },
     { url = "https://files.pythonhosted.org/packages/50/a8/6a77f5f267c555108f0a864b6db714363dab567a8266422a79a385f9232b/scipy-1.18.1-cp313-cp313-win_arm64.whl", hash = "sha256:cd479fc04dd9401e3b4f49e76518768ef99c4f517a98c284eb091fd725719adf", size = 24399315, upload-time = "2026-08-21T23:25:23.458Z" },
+]
+
+[[package]]
+name = "sketchsolve"
+version = "0.1.0"
+source = { editable = "packages/sketchsolve" }
+dependencies = [
+    { name = "build123d" },
+    { name = "planegcs" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "build123d", specifier = "==0.13.0" },
+    { name = "planegcs", specifier = "==0.9.6" },
 ]
 
 [[package]]
