@@ -33,7 +33,7 @@ Status: **Review** = code exists and is in a pull request. **Partial** = some of
 | Parameter sweep (`designcheck --sweep`) | Review |
 | Local model setup and a test set of about 20 parts | To do |
 | Rolling robot checks: carried items, removable tool path, weight budgets, sensor views, magnetic hold, swappable sensors, owned-parts list | To do |
-| Assembly access (can a tool reach each screw), tolerance odds (`designcheck --odds`). Still: assembly access | Partial |
+| Assembly access (can a tool reach each screw), tolerance odds (`designcheck --odds`). Straight keys and straight insertion paths done | Review |
 | Stress analysis (Gmsh + CalculiX), MuJoCo robustness tests | To do |
 | Before public release: contribution guide, package names (`cadcore`, `printcheck`, `designcheck`, `sketchsolve` are unclaimed on PyPI, as are `drawbrief`, `robotexport`, `looplink`, `organicpart`, `loadform` and `printtune`: reserve or rename), Windows and macOS tests | Partial |
 

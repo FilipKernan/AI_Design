@@ -141,3 +141,10 @@ These are for straight, simple shapes. Printed strength depends on your filament
 evenly across plus or minus its tolerance, 10,000 times. Under 99% meeting every requirement is `D092`;
 nothing to vary or meet is `D093` (unknown). It also runs the normal check at the sizes as written, without
 tolerances. The odds themselves count the requirements only, not the geometry checks.
+
+## Assembly access
+
+`d.accessible("name", lambda p: {"parts": ..., "screws": [...], "inserts": [...]})` in a design, or the
+`check_access` MCP tool, checks that a straight hex key (M2 to M8) reaches each screw (`D100`) and that each
+part can slide into place (`D101`). A part's way in is a straight line, sampled every 1 mm, so a thin
+obstacle can slip between samples. L-shaped keys, spanners and bent paths are not covered.

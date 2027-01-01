@@ -43,6 +43,8 @@ HOW_TO_FIX = {
     "D091": "use a simulation or a bench test for this shape",
     "D092": "tighten a tolerance or leave more margin",
     "D093": "give a parameter a `tol`, or add a `require`",
+    "D100": "open a way along the screw's axis, or turn the screw",
+    "D101": "change the way the part goes in, the order, or the parts",
 }
 UNDECIDED = ("D001", "D002", "D031", "D042", "D073")  # not a pass, and not shown to fail either
 
@@ -73,6 +75,8 @@ EXPLAIN = {
     "D091": "A hand calculation's formula doesn't hold for this shape, so this is unknown.",
     "D092": "Too many parts made within tolerance would miss a requirement.",
     "D093": "Tolerance odds had nothing to vary or nothing to meet, so this is unknown.",
+    "D100": "A straight hex key can't reach a screw head.",
+    "D101": "A part runs into another on its way into place.",
 }
 
 
@@ -241,6 +245,10 @@ class Design:
     def moves(self, name: str, assembly, **options) -> None:
         """Check for clashes in motion. assembly(p) returns (parts, joints); options go to check_clashes."""
         self._measures.append(MotionCheck(name, caller(), assembly, options))
+
+    def accessible(self, name: str, assembly) -> None:
+        """Check tool and insertion access. assembly(p) returns the arguments of check_access, as a dict."""
+        self._measures.append(AccessCheck(name, caller(), assembly))
 
     def sketch(self, name: str, sketch, params=None) -> None:
         """Check a sketchsolve sketch. params(p) returns the values for its named dimensions."""
@@ -525,6 +533,22 @@ class MotionCheck(GeometryCheck):
             found.append(Diagnostic("D061", "warning", f"{self.name}: {pairs} checked at sampled poses only, "
                                     "so a clash could be missed", [self.span]))
         return found
+
+
+class AccessCheck(GeometryCheck):
+    method = "sampled"
+
+    def __init__(self, name, span, assembly):
+        super().__init__(name, span)
+        self.assembly = assembly
+
+    def run(self):
+        env = self.env
+        from .access import check_access
+
+        report = check_access(**self.assembly(SimpleNamespace(**env)))
+        return [Diagnostic(d.code, "error", f"{self.name}: {d.message}", [self.span], data={"location": d.location})
+                for d in report.diagnostics]
 
 
 class SketchCheck(GeometryCheck):
