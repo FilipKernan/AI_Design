@@ -115,3 +115,8 @@ def test_a_brief_needs_the_parts_name(part):
 def test_a_rejected_pixel_reading_does_not_widen_the_range():
     b = brief(value("width", (400, "pixels", "photo"), (40, "written", "front")))
     assert b.values[0].limits == (20, 60)
+
+
+def test_a_range_with_no_room_is_refused_when_read():
+    with pytest.raises(ValueError, match="leave them out"):
+        brief({**GOOD, "min": 40, "max": 40})
