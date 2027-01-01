@@ -197,12 +197,14 @@ source = { editable = "packages/cadcore" }
 dependencies = [
     { name = "numpy" },
     { name = "pyyaml" },
+    { name = "trimesh" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "numpy", specifier = ">=2" },
     { name = "pyyaml", specifier = ">=6" },
+    { name = "trimesh", specifier = ">=4.5" },
 ]
 
 [[package]]

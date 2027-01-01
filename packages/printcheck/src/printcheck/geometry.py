@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 import trimesh
+from cadcore.mesh import sealed
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
@@ -19,13 +20,13 @@ ANGLE_TOLERANCE = 0.5  # deg, so a face drawn at exactly the limit passes
 def to_mesh(part) -> trimesh.Trimesh:
     """Accept a trimesh mesh, a build123d shape or builder, or an STL/3MF/OBJ/PLY/STEP path."""
     if isinstance(part, trimesh.Trimesh):
-        return part.copy()
+        return sealed(part.copy())
     if isinstance(part, (str, Path)):
         path = Path(part)
         if not path.is_file():
             raise FileNotFoundError(f"No such file: {path}")
         if path.suffix.lower() not in (".step", ".stp"):
-            return trimesh.load(path, force="mesh")
+            return sealed(trimesh.load(path, force="mesh"))
         try:
             from build123d import import_step
         except ImportError as e:
@@ -40,7 +41,7 @@ def to_mesh(part) -> trimesh.Trimesh:
     os.close(fd)
     try:
         export_stl(part, name, tolerance=MESH_TOLERANCE, angular_tolerance=0.1)
-        return trimesh.load(name, force="mesh")
+        return sealed(trimesh.load(name, force="mesh"))
     finally:
         os.unlink(name)
 
