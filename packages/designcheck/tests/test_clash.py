@@ -193,7 +193,7 @@ def test_touching_pair_that_only_touches_is_clean():
 
 
 def test_joint_play_tilts_tall_parts_too():
-    mast = box((-2, 2), (-2, 2), (0, 200))
+    mast = trimesh.creation.cylinder(radius=2, height=200, sections=64).apply_translation((0, 0, 100))
     shelf = box((3.5, 20), (-5, 5), (190, 200))  # 1.5 mm from the mast
     yaw = RotatingJoint("yaw", "base", "mast", (0, 0, 1), (-90, 90), play=0.5, bearing_spacing=20)
     parts = {"base": box((-5, 5), (-5, 5), (-5, -2)), "mast": mast, "shelf": shelf}
