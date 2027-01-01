@@ -178,8 +178,25 @@ def test_pancake_supports_a_bar_in_mid_air(pancake):
     bar = trimesh.boolean.union([trimesh.creation.box((10, 10, 30), trimesh.transformations.translation_matrix((0, 0, 15))),
                                  trimesh.creation.box((60, 10, 5), trimesh.transformations.translation_matrix((0, 0, 32)))])
     bar.apply_translation((128, 128, 0))
-    for curved in (False, True):
-        assert "Support" in read(pancake.tops(bar, Settings("grid", 15, 2), curved).gcode).by_type
+    flat, curved = (pancake.tops(bar, Settings("grid", 15, 2), c) for c in (False, True))
+    assert "Support" in read(flat.gcode).by_type
+    # The engine's curved mode lays none, whatever it is told, so such a part has to stay flat.
+    assert "Support" not in read(curved.gcode).by_type
+    result = tune(study(mesh=bar, trials=1), pancake)
+    assert not result.best.top.curved and "Support" in read(result.best.gcode).by_type, result.best.top.why
+
+
+def test_a_curved_slice_that_drops_support_is_not_used():
+    class Unsupported(FakePancake):
+        def tops(self, mesh, settings, curved):
+            found = super().tops(mesh, settings, curved)
+            if curved:
+                return found
+            return replace(found, gcode=found.gcode.replace("G1 X1 E", "; FEATURE: Support\nG1 X1 E100\n"
+                                                            "; FEATURE: Sparse infill\nG1 X1 E"))
+
+    result = tune(study(), Unsupported())
+    assert not result.best.top.curved and "support" in result.best.top.why
 
 
 @pytest.mark.parametrize("size", [(10, 10, 2), (20, 20, 10)])

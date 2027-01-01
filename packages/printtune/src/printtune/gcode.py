@@ -29,6 +29,7 @@ def read(text: str) -> Use:
     area = math.pi * float(diameter.split(",")[0]) ** 2 / 4  # mm2
     lengths: dict[str, float] = {}
     kind, relative, position, pulled_back, orca = "Other", False, 0.0, 0.0, False
+    load_line = 0.0  # mm the printer's start code lays along the bed
     for line in text.splitlines():
         if line.startswith((";TYPE:", "; FEATURE:")):  # PrusaSlicer, and the Orca family
             kind = line.split(":", 1)[1].strip()
@@ -51,9 +52,15 @@ def read(text: str) -> Use:
             undone = min(moved, pulled_back)  # pushing a retraction back lays nothing down
             pulled_back -= undone
             lengths[kind] = lengths.get(kind, 0.0) + moved - undone
+            if kind == "Custom" and any(word[0] in "XY" for word in code[1:]):
+                load_line += moved - undone
     if orca:  # the printer's own start code (purge lines) isn't part of the slicer's total
         lengths.pop("Custom", None)
     days_to_minutes = {"d": 1440, "h": 60, "m": 1, "s": 1 / 60}
     time = _comment(text, "estimated printing time (normal mode)")
     minutes = time and sum(int(n) * days_to_minutes[u] for n, u in re.findall(r"(\d+)([dhms])", time))
-    return Use({k: mm * area / 1000 for k, mm in lengths.items() if mm}, float(claimed), minutes)
+    total = float(claimed)
+    if orca:  # its total counts that line too; millimetres are rounded far less than cm3
+        length = _comment(text, "filament used [mm]")
+        total = ((float(length.split(",")[0]) if length else total * 1000 / area) - load_line) * area / 1000
+    return Use({k: mm * area / 1000 for k, mm in lengths.items() if mm}, total, minutes)

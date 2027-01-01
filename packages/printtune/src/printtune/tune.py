@@ -194,7 +194,8 @@ def _tops(study: Tune, slicer, best: Candidate, density: float) -> Candidate:
     """Slice the winner flat and curved, and use curved only where it is clearly better and safe."""
     flat, bent = (slicer.tops(best.mesh, best.settings, curved) for curved in (False, True))
     plain, use = read(flat.gcode), read(bent.gcode)
-    errors = f"top surface error {flat.rms_mm:.3f} mm flat, {bent.rms_mm:.3f} mm curved"
+    measured = flat.rms_mm is not None and bent.rms_mm is not None
+    errors = measured and f"top surface error {flat.rms_mm:.3f} mm flat, {bent.rms_mm:.3f} mm curved"
     if bent.hits:
         why = f"the head would hit the part on {bent.hits} moves"
     elif bent.unreachable:
@@ -203,6 +204,8 @@ def _tops(study: Tune, slicer, best: Candidate, density: float) -> Candidate:
         why = "no top here is one to curve"
     elif not bent.checked:
         why = "the head clearance check didn't run, so the curved file isn't trusted"
+    elif not measured:
+        why = "the slicer didn't measure the top surface error"
     elif not bent.rms_mm < BETTER * flat.rms_mm:
         why = f"not enough better: {errors}"
     elif use.claimed > HEAVIER * plain.claimed:

@@ -23,6 +23,7 @@ PRINTER = "Bambu Lab P1P 0.4 nozzle"  # the one printer supported: profile bambu
 FILAMENTS = {"PLA": "Generic PLA", "PETG": "Generic PETG", "ABS": "Generic ABS", "ASA": "Generic ASA",
              "TPU": "Generic TPU"}
 PROCESS = "0.20mm Standard"
+WORK = "/work"  # where the container sees the files: a Windows path isn't one it can mount to
 
 
 @dataclass(frozen=True)
@@ -50,7 +51,7 @@ class PancakeSlicer:
         if self.command:
             return [*shlex.split(self.command)]
         user = ["--user", f"{os.getuid()}:{os.getgid()}"] if hasattr(os, "getuid") else []
-        return ["docker", "run", "--rm", "--network", "none", *user, "-v", f"{folder}:{folder}", "--entrypoint", ENGINE,
+        return ["docker", "run", "--rm", "--network", "none", *user, "-v", f"{folder}:{WORK}", "--entrypoint", ENGINE,
                 IMAGE]
 
     def available(self) -> bool:
@@ -70,14 +71,17 @@ class PancakeSlicer:
             folder = Path(d).resolve()
             stl, out, report = folder / "part.stl", folder / "part.gcode", folder / "part.json"
             mesh.export(stl)
+            inside = lambda path: str(path) if self.command else f"{WORK}/{path.name}"
             args = ["--catalog", "/app/engine/resources/catalog", "--profiles", "/app/engine/resources/profiles",
                     "--printer", PRINTER, "--process", PROCESS,
                     "--filament", FILAMENTS[self.filament.name.upper()],
                     "--set", f"sparse_infill_density={settings.density}%",
                     "--set", f"sparse_infill_pattern={settings.pattern}", "--set", f"wall_loops={settings.walls}",
-                    "--center", f"{(x0 + x1) / 2:g},{(y0 + y1) / 2:g}", "--json", str(report), "-o", str(out)]
+                    "--set", "enable_support=1",  # its profiles print overhangs in mid-air
+                    "--set", f"support_threshold_angle={90 - self.filament.max_overhang_angle:g}",
+                    "--center", f"{(x0 + x1) / 2:g},{(y0 + y1) / 2:g}", "--json", inside(report), "-o", inside(out)]
             args += ["--set", "nonplanar_mode=nonplanar_top", "--verify"] if curved else ["--force-planar"]
-            done = subprocess.run([*self._engine(folder), *args, str(stl)], capture_output=True, text=True, timeout=900)
+            done = subprocess.run([*self._engine(folder), *args, inside(stl)], capture_output=True, text=True, timeout=900)
             if done.returncode or not out.exists():
                 tail = (done.stdout + done.stderr).strip().splitlines()[-1:] or ["no message"]
                 raise RuntimeError(f"PancakeSlicer failed: {tail[0]}")
