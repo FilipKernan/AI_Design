@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "robotexport"
+version = "0.1.0"
+description = "A jointed set of parts as URDF, MJCF and SDF, with mass and inertia"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = ["numpy>=2", "trimesh>=4.5", "pyyaml>=6", "cadcore"]
+
+[project.scripts]
+robotexport = "robotexport.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/robotexport"]

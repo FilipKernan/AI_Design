@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Python CAD stack for 3D-printed robots (working name)"
 requires-python = ">=3.13,<3.14"
 license = "Apache-2.0"
-dependencies = ["fits", "printcheck[cad,mcp]", "designcheck[print,clash,sketch]", "sketchsolve", "cadcore", "drawbrief"]
+dependencies = ["fits", "printcheck[cad,mcp]", "designcheck[print,clash,sketch]", "sketchsolve", "cadcore", "drawbrief", "robotexport"]
 
 [dependency-groups]
 dev = [
@@ -12,6 +12,7 @@ dev = [
     "numpy",
     "matplotlib",
     "import-linter>=2.18",
+    "mujoco>=3.1",  # the robot export tests load and simulate what was written
 ]
 # Everything the spec has tested. Install with: uv sync --group full
 full = [
@@ -39,16 +40,17 @@ printcheck = { workspace = true }
 designcheck = { workspace = true }
 sketchsolve = { workspace = true }
 cadcore = { workspace = true }
+robotexport = { workspace = true }
 drawbrief = { workspace = true }
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "packages/printcheck/tests", "packages/designcheck/tests", "packages/sketchsolve/tests", "packages/cadcore/tests", "packages/drawbrief/tests"]
+testpaths = ["tests", "packages/printcheck/tests", "packages/designcheck/tests", "packages/sketchsolve/tests", "packages/cadcore/tests", "packages/drawbrief/tests", "packages/robotexport/tests"]
 pythonpath = ["."]
 
 [tool.importlinter]
-root_packages = ["cadcore", "printcheck", "fits", "sketchsolve", "designcheck", "drawbrief"]
+root_packages = ["cadcore", "printcheck", "fits", "sketchsolve", "designcheck", "drawbrief", "robotexport"]
 
 [[tool.importlinter.contracts]]
 name = "drawbrief may use designcheck; designcheck may use the other packages; they stay independent; cadcore uses none of them"
 type = "layers"
-layers = ["drawbrief", "designcheck", "printcheck | fits | sketchsolve", "cadcore"]
+layers = ["drawbrief", "designcheck", "printcheck | fits | sketchsolve | robotexport", "cadcore"]
