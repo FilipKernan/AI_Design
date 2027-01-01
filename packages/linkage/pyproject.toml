@@ -1,0 +1,15 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "linkage"
+version = "0.1.0"
+description = "Mechanisms whose links form closed loops: where they move, where they jam, and when they can't close"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = ["numpy>=2", "scipy", "cadcore"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/linkage"]
