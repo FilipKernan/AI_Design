@@ -16,7 +16,7 @@ Each suggested value is checked first: it meets this limit, tolerances included,
 
 ## Install
 
-Python 3.12 or newer. From this folder: `pip install .` Add printcheck for `printable` checks, and build123d for the example.
+Python 3.12 or newer. From this folder: `pip install ../cadcore .` Add `../printcheck` for `printable` checks, and build123d for the example. `cadcore` isn't on PyPI, so install it by path.
 
 ## Use
 
@@ -44,7 +44,7 @@ The command runs the file you give it, so only check files you trust. It exits w
 
 ## Clashes in motion
 
-Needs the `clash` extra: `pip install ".[clash]"`.
+Needs the `clash` extra: `pip install ../cadcore ".[clash]"`.
 
 ```python
 from designcheck.clash import RotatingJoint, check_clashes

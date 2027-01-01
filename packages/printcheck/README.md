@@ -9,10 +9,10 @@ Checks a 3D-printed part before you slice it. Every problem comes with a measure
 Python 3.12 or newer. From this folder:
 
 ```bash
-pip install ".[cad,mcp]"   # cad: build123d and STEP files, mcp: LLM tools
+pip install ../cadcore ".[cad,mcp]"   # cad: build123d and STEP files, mcp: LLM tools
 ```
 
-`pip install .` alone handles STL, 3MF, OBJ and PLY files.
+`pip install ../cadcore .` alone handles STL, 3MF, OBJ and PLY files. `cadcore` is the shared package in this repo. It isn't on PyPI, so install it by path, as here.
 
 ## Use
 
