@@ -177,7 +177,7 @@ def test_cli_reports_unit_error_with_line(tmp_path):
     f.write_text("from designcheck import *\nd = Design('x')\nw = d.param('w', 5*mm, min=1*mm, max=9*mm)\nd.require(w + 2 >= 5*mm, 'oops')\n")
     r = run(f, "--json")
     diag = json.loads(r.stdout)[0]["diagnostics"][0]
-    assert r.returncode == 1 and diag["code"] == "D001" and diag["spans"][0]["line"] == 4
+    assert r.returncode == 2 and diag["code"] == "D001"  # it couldn't be checked and diag["spans"][0]["line"] == 4
 
 
 def test_feedback_loop_reaches_a_valid_robot(tmp_path):

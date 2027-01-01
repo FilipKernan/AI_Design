@@ -91,3 +91,11 @@ def test_the_shared_report_works_for_a_file_on_another_windows_drive(monkeypatch
     monkeypatch.setattr("os.path.relpath", other_drive)
     [found] = result.to_report().diagnostics
     assert "test_designcheck_report.py:" in found.source
+
+
+def test_geometry_checks_implement_the_shared_interface():
+    d = design()
+    d.measured("height", lambda p: 3, unit=mm, min=4 * mm)
+    [check] = d._measures
+    [found] = check.bound(d.values()).run()
+    assert (check.name, check.method, found.code, found.verdict) == ("height", "measured", "D040", Verdict.FAIL)

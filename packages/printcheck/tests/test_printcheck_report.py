@@ -7,6 +7,7 @@ import trimesh
 from cadcore.report import Verdict
 
 from printcheck import check
+from printcheck.check import CHECKS_RUN
 from printcheck.cli import main
 from printcheck.mcp_server import server
 
@@ -29,7 +30,7 @@ def test_errors_carry_a_code_and_a_fix():
 
 def test_a_check_left_out_on_request_is_listed():
     report = check(trimesh.creation.box(PARTS["pass"]), P1P, PLA, orient=False).to_report()
-    assert report.skipped == ("orientation",)
+    assert report.skipped == ("orientation", "slice")
 
 
 def test_thickness_of_a_broken_mesh_is_unknown():
@@ -52,3 +53,36 @@ def test_python_command_line_and_mcp_give_the_same_verdict(tmp_path, capsys, ver
     for out in (from_cli, from_mcp):
         assert (out["verdict"], out["diagnostics"]) == (verdict, json.loads(json.dumps(from_python["diagnostics"])))
     assert code == {"pass": 0, "fail": 1}[verdict]
+
+
+@pytest.mark.parametrize("name", ["layer_height", "nozzle_diameter", "infill"])
+def test_a_setting_that_isnt_a_number_is_refused_up_front(name):
+    with pytest.raises(ValueError, match=name):
+        check(trimesh.creation.box(PARTS["pass"]), P1P, PLA, **{name: float("inf")})
+
+
+def test_orientation_of_a_broken_mesh_is_unknown():
+    part = trimesh.creation.box(PARTS["pass"])
+    part.update_faces(range(len(part.faces) - 1))
+    checks = {c.name: c.verdict for c in check(part, P1P, PLA).to_report().checks}
+    assert checks["orientation"] == Verdict.UNKNOWN
+
+
+def test_every_check_is_a_class_with_the_shared_interface():
+    assert len(CHECKS_RUN) >= 8
+    for cls in CHECKS_RUN:
+        assert isinstance(cls, type) and cls.name and cls.method and callable(cls.run)
+
+
+def test_a_check_that_breaks_is_unknown_not_a_crash(monkeypatch):
+    def broke(self):
+        raise RuntimeError("no rays")
+
+    monkeypatch.setattr(CHECKS_RUN[0], "run", broke)
+    assert check(trimesh.creation.box(PARTS["pass"]), P1P, PLA).to_report().verdict == Verdict.UNKNOWN
+
+
+def test_command_line_errors_are_a_report_when_json_is_asked_for(capsys):
+    assert main(["missing.stl", "-p", P1P, "-f", PLA, "--json"]) == 2
+    out = json.loads(capsys.readouterr().out)
+    assert out["verdict"] == "unknown" and out["diagnostics"][0]["fix"]

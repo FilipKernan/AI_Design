@@ -114,3 +114,8 @@ def test_command_line_exit_codes_tell_a_refusal_from_bad_input(tmp_path, capsys)
     assert '"verdict": "fail"' in capsys.readouterr().err
     assert main(["learn", str(tmp_path / "missing.csv")]) == 2
     assert '"verdict": "unknown"' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("name", ["bambu_p1p", "p1p"])
+def test_the_command_line_takes_the_shared_printer_names(tmp_path, capsys, name):
+    assert main(["size", "22", "--fit", "press", "--printer", name, "--calibration", str(tmp_path)]) == 0
