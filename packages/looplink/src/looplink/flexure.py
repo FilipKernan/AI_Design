@@ -117,15 +117,17 @@ def check_flexures(linkage: Linkage, ranges: dict[str, tuple[float, float]], str
         raise ValueError("give at least one strip, by the name of the joint or closure it replaces")
     if unknown := set(strips) - set(names):
         raise ValueError(f"no joint or closure called {sorted(unknown)[0]!r}; there are {', '.join(names)}")
-    poses, missed = [], []
+    poses, missed, past = [], [], []
     for driven, found in linkage.sample(ranges):
         if isinstance(found, Exception):
             missed.append(str(found))
         else:
             poses.append(linkage.turns(found))
+            if found.past_lock_up:
+                past.append(driven)
     turns = {name: [pose[name] for pose in poses] for name in strips}
     return run_checks(linkage.name, [
-        StrainCheck(strips, turns), LayersCheck(strips), RestCheck(turns), ReachedCheck(missed)])
+        StrainCheck(strips, turns), LayersCheck(strips), RestCheck(turns), ReachedCheck(missed), ArrangementCheck(past)])
 
 
 class StrainCheck:
@@ -144,7 +146,15 @@ class StrainCheck:
                 out.append(Diagnostic("F001", Verdict.FAIL, f"{name} bends {abs(worst):.1f}°, which strains it "
                                       f"{even:.1%} against a limit of {limit:.1%}", **told,
                                       fix=f"make the strip at least {strip.length_for(worst):.1f} mm long, or thinner"))
-            elif (pushed := strip.push(worst).peak_strain) > limit * 1.001:
+                continue
+            try:
+                pushed = strip.push(worst).peak_strain
+            except ValueError as e:  # this strip alone is undecided
+                out.append(Diagnostic("F007", Verdict.UNKNOWN, f"{name}: couldn't work out a push at its end to "
+                                      f"{abs(worst):.1f}°: {e}", method=self.method, source=name,
+                                      fix="narrow the motor's range so it bends less"))
+                continue
+            if pushed > limit * 1.001:
                 out.append(Diagnostic("F002", Verdict.PASS, f"{name} is within the limit only if it bends evenly; "
                                       f"pushed at its end it reaches {pushed:.1%}", Severity.WARNING,
                                       **{**told, "value": pushed}, fix="load it with a twisting moment, not a force "
@@ -191,3 +201,18 @@ class ReachedCheck:
         return [Diagnostic("F005", Verdict.UNKNOWN, f"{len(self.missed)} sampled positions couldn't be reached, so "
                            f"the bend there is unknown: {self.missed[0]}", method=self.method, source="closures",
                            fix="run `Linkage.check` on the same ranges and fix what it reports")]
+
+
+class ArrangementCheck:
+    name, method = "arrangement", "sampled"
+
+    def __init__(self, past):
+        self.past = past
+
+    def run(self):
+        if not self.past:
+            return []
+        where = ", ".join(f"{n} = {v:.1f}°" for n, v in self.past[0].items())
+        return [Diagnostic("F006", Verdict.UNKNOWN, f"the way to {where} goes through a lock-up; the bends are for "
+                           "one of the arrangements past it only", method=self.method, source="closures",
+                           fix="keep the motor's range short of the lock-up")]

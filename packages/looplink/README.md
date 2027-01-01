@@ -68,6 +68,8 @@ strip.push(30)         # its shape and peak strain when a force at the end bends
 | `F003` | it would bend across its layers |
 | `F004` | it is never straight, and PETG creeps (warning) |
 | `F005` | part of the range couldn't be reached (unknown) |
+| `F006` | the range goes through a lock-up (unknown) |
+| `F007` | a push at one strip's end couldn't be worked out (unknown) |
 
 ## Not built yet
 
