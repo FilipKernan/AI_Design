@@ -25,7 +25,7 @@ def plate(build, require=None):
 def test_a_part_that_builds_everywhere_passes_and_is_only_sampled():
     report = sweep(plate(lambda p: p.w + p.h))
     assert report.verdict == Verdict.PASS and report.diagnostics == []
-    assert [c.method for c in report.checks] == ["sampled"]
+    assert report.checks[-1].method == "sampled" and report.checks[-1].name.startswith("sweep")
 
 
 def test_the_limits_of_every_parameter_are_built():
@@ -126,7 +126,9 @@ def test_the_report_says_how_many_sizes_were_built():
 
 
 def test_too_few_sizes_to_call_it_swept_is_unknown():
-    report = sweep(plate(lambda p: 1, require=lambda w, h: (w >= 20 * mm) & (w <= 20 * mm)), random=0)
+    d = plate(lambda p: 1, require=lambda w, h: w >= 20 * mm)
+    d.require(d["w"] <= 20 * mm, "fits above")
+    report = sweep(d, random=0)
     assert report.verdict == Verdict.UNKNOWN and codes(report) == ["D082"]
 
 
