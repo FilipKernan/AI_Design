@@ -192,32 +192,51 @@ class Linkage:
         turned = np.linalg.det(u.T @ self._jacobian(there) @ vt.T)
         return bool(turned <= 0) or self._margin(there) < FREE
 
-    def _within_limits(self, angles: dict, driven: dict) -> None:
-        turned = {j.name: (angles[j.name], j.limits) for j in self.joints}
+    def turns(self, pose: Pose) -> dict[str, float]:
+        """How far every joint and closure has turned from as drawn, degrees."""
+        out = {j.name: pose.angles[j.name] for j in self.joints}
+        return {**out, **self._closure_turns(pose.angles)}
+
+    def _closure_turns(self, angles: dict) -> dict[str, float]:
+        out = {}
         for c in self.closures:
             axis = np.asarray(c.axis, float) / np.linalg.norm(c.axis)
             r = self._matrix(c.link_a, angles)[:3, :3].T @ self._matrix(c.link_b, angles)[:3, :3]
             sine = axis @ [r[2, 1] - r[1, 2], r[0, 2] - r[2, 0], r[1, 0] - r[0, 1]] / 2
-            turned[c.name] = math.degrees(math.atan2(sine, (np.trace(r) - 1) / 2)), c.limits
+            out[c.name] = math.degrees(math.atan2(sine, (np.trace(r) - 1) / 2))
+        return out
+
+    def _within_limits(self, angles: dict, driven: dict) -> None:
+        turned = {j.name: (angles[j.name], j.limits) for j in self.joints}
+        closed = self._closure_turns(angles)
+        turned.update({c.name: (closed[c.name], c.limits) for c in self.closures})
         for name, (angle, (low, high)) in turned.items():
             if not low - 1e-6 <= angle <= high + 1e-6:
                 raise OutOfLimits(f"{name} would need {angle:.1f}°, outside its limits of {low:g} to {high:g}, "
                                   f"at {_where(driven)}")
 
-    def check(self, ranges: dict[str, tuple[float, float]]) -> Report:
-        """Move each driven joint over its range, every combination, and report what goes wrong."""
+    def sample(self, ranges: dict[str, tuple[float, float]]):
+        """Each sampled position of the motors, with its pose or why there is none."""
         if set(ranges) != set(self.drivers):
             raise ValueError(f"give a range for each driven joint: {', '.join(self.drivers)}")
         grid = [np.linspace(*ranges[n], SAMPLES if len(self.drivers) < 3 else 5) for n in self.drivers]
-        poses, open_at, past = [], [], []
         for values in itertools.product(*grid):
             driven = {n: float(v) for n, v in zip(self.drivers, values)}
             try:
-                poses.append((driven, self.solve(driven)))
-            except OutOfLimits as e:
-                past.append(str(e))
+                yield driven, self.solve(driven)
             except NoSolution as e:
-                open_at.append((driven, str(e)))
+                yield driven, e
+
+    def check(self, ranges: dict[str, tuple[float, float]]) -> Report:
+        """Move each driven joint over its range, every combination, and report what goes wrong."""
+        poses, open_at, past = [], [], []
+        for driven, found in self.sample(ranges):
+            if isinstance(found, OutOfLimits):
+                past.append(str(found))
+            elif isinstance(found, NoSolution):
+                open_at.append((driven, str(found)))
+            else:
+                poses.append((driven, found))
         return run_checks(self.name, [ClosesCheck(open_at), LimitsCheck(past), LooseCheck(self), LockCheck(poses),
                                       BranchCheck(poses)])
 

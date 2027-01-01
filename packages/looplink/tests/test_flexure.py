@@ -2,9 +2,8 @@ import math
 
 import numpy as np
 import pytest
-from cadcore.joint import Closure, RotatingJoint
 from cadcore.report import Verdict
-from mechanisms import Y, parallel_lift
+from mechanisms import parallel_lift, short_rocker
 from scipy.integrate import solve_bvp
 
 from looplink.flexure import Strip, check_flexures
@@ -105,7 +104,7 @@ def test_a_flexing_closure_is_checked_too():
 
 
 def test_a_position_that_cannot_be_reached_leaves_it_undecided():
-    report = check_flexures(parallel_lift(), {"a": (-100, 20)}, {"a": strip(length=100)})
+    report = check_flexures(short_rocker(), {"a": (-120, 0)}, {"a": strip(length=100)})
     assert report.verdict == Verdict.UNKNOWN and "F005" in codes(report)
 
 
