@@ -115,6 +115,10 @@ class Study:
                 raise ValueError(f"the {what} region {where.low} to {where.high} holds no point of the grid")
         for where in self.fixed:
             held |= where.holds(nodes)
+        points = nodes[held]
+        if np.linalg.matrix_rank(points - points.mean(axis=0), tol=EPS) < 2:
+            raise ValueError("the part is held at one point or along one line, so it can spin; fix three points "
+                             "that aren't in a line")
         for r in (*self.keep_in, *self.keep_out):
             if not r.holds(cells).any():
                 raise ValueError(f"the keep_in or keep_out region {r.low} to {r.high} holds no cell centre; give it "
@@ -127,6 +131,17 @@ class Study:
                 raise ValueError("a load sits only on fixed points, so it does nothing")
             if not (self.beside(load.where) & ~empty).any():
                 raise ValueError("a load is inside keep_out, where there can be no material")
+        for case in sorted({load.case for load in self.loads}):
+            total = np.zeros(nodes.shape)
+            for load in self.loads:
+                if load.case == case:
+                    hit = load.where.holds(nodes) & ~held
+                    total[hit] += np.array(load.force) / hit.sum()
+            if np.abs(total).max() <= EPS * max(max(map(abs, load.force)) for load in self.loads):
+                raise ValueError(f"the loads in case {case!r} cancel each other, so nothing pushes")
+        if (share := self.pads().mean()) > self.fraction:
+            raise ValueError(f"fraction is {self.fraction}, but the pads and the cells under the loads already fill "
+                             f"{share:.0%}; raise fraction or shrink keep_in")
 
     @property
     def shape(self) -> tuple[int, int, int]:
@@ -147,6 +162,13 @@ class Study:
         out = np.zeros(self.shape, bool)
         for r in regions:
             out |= r.holds(self.cells)
+        return out
+
+    def pads(self) -> np.ndarray:
+        """The cells that are always solid: keep_in, and one under each load so it has something to push on."""
+        out = self.marked(self.keep_in)
+        for load in self.loads:
+            out |= self.beside(load.where) & ~self.marked(self.keep_out)
         return out
 
     def beside(self, region: Region) -> np.ndarray:
@@ -265,9 +287,7 @@ def unsupported(solid: np.ndarray, up: str, angle: float) -> int:
 
 def _solve(study: Study) -> np.ndarray:
     problem = _Problem(study)
-    pads = study.marked(study.keep_in)
-    for load in study.loads:  # a pad where each force pushes, so it has something to push on
-        pads |= study.beside(load.where) & ~study.marked(study.keep_out)
+    pads = study.pads()
     pin = lambda: _Pin(problem.flat(pads), problem.flat(study.marked(study.keep_out)))
     with pym.Network() as network:
         design = pym.Signal("x", state=np.full(problem.domain.nel, float(study.fraction)))
@@ -278,6 +298,8 @@ def _solve(study: Study) -> np.ndarray:
             shape = pin()(pym.OverhangFilter(problem.domain, direction=study.up, overhang_angle=angle)(shape))
         bending = problem.bending(shape)
         start = float(bending.state)
+        if not math.isfinite(start):
+            raise ValueError("the part can move where it is held, so the loads can't be solved")
         goal = pym.MathExpression(f"100 * inp0 / {start!r}")(bending)
         used = pym.EinSum("i->")(shape)
         excess = pym.MathExpression(f"10 * (inp0 / {study.fraction * problem.domain.nel!r} - 1)")(used)
