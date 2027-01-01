@@ -60,6 +60,7 @@ Print it as exported, motor plate down. The motor bolts to that flat outer face.
 | `packages/drawbrief/` | [Drawings to a confirmed design](packages/drawbrief/README.md) |
 | `packages/robotexport/` | [URDF, MJCF and SDF files](packages/robotexport/README.md) |
 | `packages/looplink/` | [Closed-loop mechanisms](packages/looplink/README.md) |
+| `packages/organicpart/` | [Organic bodies with exact holes](packages/organicpart/README.md) |
 | `packages/fits/` | Fit coupons and drawn sizes |
 | `config/` | Your sizes |
 | `parts/` | Parametric parts |

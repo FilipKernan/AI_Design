@@ -19,7 +19,7 @@ Status: **Review** = code exists and is in a pull request. **Partial** = some of
 | 9 | `robotexport`: MJCF, URDF, SDF | Done and tested in MuJoCo, loops included. Still: open in RViz and Gazebo; sliding joints; MCP. `sw2robot` was tried: no SDF | Review |
 | 10 | `looplink` (the spec's `linkage`): closed loops | Hinged loops solve and are checked (flat one-loop and several, two motors). Still: sliding and ball joints, gears, link-length fitting, loop clash and play, a 3D loop example, the printed four-bar | Partial |
 | 11 | `linkage`: flexing joints | Living hinges, flexing strips, strain limits, bend tests | To do |
-| 12 | `hybrid`: organic bodies with exact holes | Keep-in, keep-out, cutters | To do |
+| 12 | `organicpart` (the spec's `hybrid`): organic bodies with exact holes | Mesh bodies, pads, empty spaces and cutters done. Still: distance-function bodies, 3MF, MCP, a printed 608 seat | Review |
 | 13 | `topopt`: topology optimization | Overhang limit, weak layer bonds, speed at 240,000 cells | To do |
 | 14 | Print optimization loop | Optuna over parameters, orientation, infill (read from slicer G-code), walls | To do |
 | 15 | Non-planar (curved) top layers, used by the optimizer | First test whether PancakeSlicer runs without its web page; head-clearance check | To do |
@@ -35,7 +35,7 @@ Status: **Review** = code exists and is in a pull request. **Partial** = some of
 | Rolling robot checks: carried items, removable tool path, weight budgets, sensor views, magnetic hold, swappable sensors, owned-parts list | To do |
 | Assembly access (can a tool reach each screw), tolerance odds | To do |
 | Stress analysis (Gmsh + CalculiX), MuJoCo robustness tests | To do |
-| Before public release: contribution guide, package names (`cadcore`, `printcheck`, `designcheck`, `sketchsolve` are unclaimed on PyPI, as are `drawbrief`, `robotexport` and `looplink`: reserve or rename), Windows and macOS tests | Partial |
+| Before public release: contribution guide, package names (`cadcore`, `printcheck`, `designcheck`, `sketchsolve` are unclaimed on PyPI, as are `drawbrief`, `robotexport`, `looplink` and `organicpart`: reserve or rename), Windows and macOS tests | Partial |
 
 ## Design rules and review follow-ups
 
