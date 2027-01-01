@@ -1,0 +1,45 @@
+# Features still to build
+
+One pull request per major feature, built with red-green TDD. Order follows the spec's milestones.
+
+Status: **Review** = code exists and is in a pull request. **Partial** = some of it exists. **To do** = not started.
+
+## Version 1
+
+| # | Feature | Still needed | Status |
+|---|---------|--------------|--------|
+| 1 | Foundation: lockfile, CI, motor mount | Print the mount and check it fits | Review |
+| 2 | `printcheck`: printability checks | Gate: Claude fixes a bad bracket from the report alone. Compare time and grams with the slicer app | Review |
+| 3 | `designcheck`: requirements, units, proofs | Typed interfaces (NEMA 17 vs 23), sine and square root | Review |
+| 4 | `fits`: coupons and fit sizing | Your printed coupons and measurements | Review |
+| 5 | Clash checks in motion (own milestone with fits) | Overlap depth, naming the dimensions behind a clash, guarantee for 2-3 joints | Review |
+| 6 | Shared joint definition | Bearing pair, fits on the joint, hard stops, keep-out shapes | Partial |
+| 7 | `sketchsolve`: sketch constraints | Lines, arcs, circles, ellipses, splines, conflicts, flip detection | To do |
+| 8 | `intake`: drawings + short description to a design | Read, confirm, build, compare | To do |
+| 9 | `robotexport`: MJCF, URDF, SDF | Try `sw2robot` first; mass and inertia; loop files | To do |
+| 10 | `linkage`: closed loops | Flat one-loop and multi-loop, 3D, multi-motor, geared | To do |
+| 11 | `linkage`: flexing joints | Living hinges, flexing strips, strain limits, bend tests | To do |
+| 12 | `hybrid`: organic bodies with exact holes | Keep-in, keep-out, cutters | To do |
+| 13 | `topopt`: topology optimization | Overhang limit, weak layer bonds, speed at 240,000 cells | To do |
+| 14 | Print optimization loop | Optuna over parameters, orientation, infill (read from slicer G-code), walls | To do |
+| 15 | Non-planar (curved) top layers, used by the optimizer | First test whether PancakeSlicer runs without its web page; head-clearance check | To do |
+
+## Needed by version 1, across features
+
+| Feature | Status |
+|---------|--------|
+| Every check callable from Python, command line and MCP (`designcheck`, `fits`, clashes have no MCP tool) | Partial |
+| Physics goes to calculators: tested formula library, every number has a source | To do |
+| Parameter sweep | To do |
+| Local model setup and a test set of about 20 parts | To do |
+| Rolling robot checks: carried items, removable tool path, weight budgets, sensor views, magnetic hold, swappable sensors, owned-parts list | To do |
+| Assembly access (can a tool reach each screw), tolerance odds | To do |
+| Stress analysis (Gmsh + CalculiX), MuJoCo robustness tests | To do |
+| Before public release: contribution guide, package names, Windows and macOS tests | Partial |
+
+## Later or on hold
+
+- McMaster-Carr part import (on hold)
+- Load cell rig
+- microgen lattices: only if the optimizer can't use the slicer's own infill
+- Out of scope: CNC toolpaths, a mouse-driven editor, T-splines, formal tolerance drawings
