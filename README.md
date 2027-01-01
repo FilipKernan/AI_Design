@@ -57,6 +57,7 @@ Print it as exported, motor plate down. The motor bolts to that flat outer face.
 | `packages/printcheck/` | [Is this part printable?](packages/printcheck/README.md) |
 | `packages/designcheck/` | [Does this design meet its requirements?](packages/designcheck/README.md) |
 | `packages/sketchsolve/` | [Sketches defined by constraints](packages/sketchsolve/README.md) |
+| `packages/drawbrief/` | [Drawings to a confirmed design](packages/drawbrief/README.md) |
 | `packages/fits/` | Fit coupons and drawn sizes |
 | `config/` | Your sizes |
 | `parts/` | Parametric parts |

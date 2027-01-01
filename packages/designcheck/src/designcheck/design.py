@@ -161,6 +161,7 @@ class _Param:
     dims: tuple
     span: Span
     var: object
+    held: bool = False  # never offered as the thing to change
 
 
 class Design:
@@ -174,8 +175,11 @@ class Design:
         self._measures: list = []
 
     # Writing the design
-    def param(self, name: str, value, *, min, max, tol=0, step=None) -> Expr:
-        """A number you can change. tol is the plus-or-minus error of the made part."""
+    def param(self, name: str, value, *, min, max, tol=0, step=None, held=False) -> Expr:
+        """A number you can change. tol is the plus-or-minus error of the made part.
+
+        held marks a number that was given, such as a written dimension: no fix will suggest changing it.
+        """
         if name in self._params:
             raise DesignError("D002", f"parameter `{name}` is defined twice")
         value = Expr.of(value)
@@ -185,8 +189,13 @@ class Design:
         if not nums[0] < nums[1] or step <= 0 or tol < 0:
             raise DesignError("D002", f"`{name}` needs min below max, a positive step and a tolerance of 0 or more")
         var = z3.Real(name)
-        self._params[name] = _Param(name, value.number(), *nums, tol, step, value.dims, caller(), var)
-        return Expr(var, lambda env: env[name], value.dims, frozenset([name]))
+        self._params[name] = _Param(name, value.number(), *nums, tol, step, value.dims, caller(), var, held)
+        return self[name]
+
+    def __getitem__(self, name: str) -> Expr:
+        """A parameter, for writing limits on a design built elsewhere."""
+        p = self._params[name]
+        return Expr(p.var, lambda env: env[name], p.dims, frozenset([name]))
 
     def require(self, limit: Constraint, why: str) -> None:
         """A limit the design must meet, including anywhere inside the tolerances."""
@@ -234,10 +243,11 @@ class Design:
             raise ValueError(f"unknown parameter: {', '.join(sorted(unknown))}")
         return {n: float(changes.get(n, p.default)) for n, p in self._params.items()}
 
-    def _box(self, solver, env=None) -> None:
-        """Limit variables to their ranges, or to env plus or minus tolerance."""
+    def _box(self, solver, env: dict, *, ranges: bool = False) -> None:
+        """Limit variables to env plus or minus tolerance. With ranges, those not held roam their whole range."""
         for p in self._params.values():
-            lo, hi = (p.low, p.high) if env is None else (env[p.name] - p.tol, env[p.name] + p.tol)
+            free = ranges and not p.held
+            lo, hi = (p.low, p.high) if free else (env[p.name] - p.tol, env[p.name] + p.tol)
             solver.add(p.var >= _exact(lo), p.var <= _exact(hi))
 
     def _env(self, model) -> dict:
@@ -264,12 +274,21 @@ class Design:
         for signs in itertools.product((-1, 1), repeat=min(len(toleranced), 6)):
             yield {**env, **{p.name: env[p.name] + sign * p.tol for p, sign in zip(toleranced, signs)}}
 
+    def _held_help(self, names) -> list[str]:
+        held = [f"`{n}`" for n in sorted(names) if self._params[n].held]
+        if not held:
+            return []
+        are = "is" if len(held) == 1 else "are"
+        return [f"{', '.join(held)} {are} held at the given value; change another value or the requirement"]
+
     def _fixes(self, limit, passing, env) -> list[Fix]:
         """The nearest single-parameter changes that meet this limit and keep the passing ones."""
         need = [limit, *passing]
         fixes = []
         for name in sorted(limit.params):
             p = self._params[name]
+            if p.held:
+                continue
             count = int(round((p.high - p.low) / p.step))
             grid = [round(p.low + i * p.step, 9) for i in range(min(count, 5000) + 1)]
             for v in sorted(grid, key=lambda v: abs(v - env[name])):
@@ -318,7 +337,7 @@ class Design:
 
         # Pass 1: can the requirements be met at all?
         solver = _solver()
-        self._box(solver)
+        self._box(solver, env, ranges=True)
         tags = {}
         for i, (limit, why, span) in enumerate(self._requires):
             tag = z3.Bool(f"requirement_{i}")
@@ -330,17 +349,19 @@ class Design:
             for i in list(core):  # drop anything the conflict doesn't need
                 rest = [j for j in core if j != i]
                 trial = _solver()
-                self._box(trial)
+                self._box(trial, env, ranges=True)
                 trial.add(*[self._requires[j][0].term for j in rest])
                 if trial.check() == z3.unsat:
                     core = rest
             rows = [self._requires[i] for i in core]
             names = frozenset().union(*(r[0].params for r in rows))
-            ranges = ", ".join(f"{n} {show(p.low, p.dims)} to {show(p.high, p.dims)}" for n, p in self._params.items() if n in names)
+            ranges = ", ".join(f"{n} held at {show(env[n], p.dims)}" if p.held else f"{n} {show(p.low, p.dims)} to {show(p.high, p.dims)}"
+                               for n, p in self._params.items() if n in names)
             message = "this requirement can never be met" if len(rows) == 1 else f"these {len(rows)} requirements conflict"
+            help_ = self._held_help(names) or ["relax one of them, or widen a parameter's range"]
             found.append(Diagnostic("D010", "error", message, [r[2] for r in rows],
                                     [*(f"line {r[2].line}: {r[1]}" for r in rows), f"tried every value in: {ranges}"],
-                                    ["relax one of them, or widen a parameter's range"]))
+                                    help_))
             done("requirements")
             return stop()
         if answer == z3.unknown:
@@ -368,6 +389,7 @@ class Design:
                 notes.append(f"for example {self._say(bad, limit.params)}")
             fixes = self._fixes(limit, passing, env)
             help_ = [] if fixes else ["no single parameter fixes this without breaking another requirement; change two together"]
+            help_ = self._held_help(limit.params) or help_
             found.append(Diagnostic("D021" if exact else "D020", "error",
                                     f"{why}: fails within tolerance" if exact else f"{why}: not met", [span], notes, help_, fixes,
                                     {"value": left, "limit": right, "op": limit.op}))
@@ -377,7 +399,7 @@ class Design:
         # Pass 3: claims about every allowed design
         for claim, why, span in self._claims:
             solver = _solver()
-            self._box(solver)
+            self._box(solver, env, ranges=True)
             solver.add(*[r[0].term for r in self._requires], z3.Not(claim.term))
             answer = solver.check()
             if answer == z3.unsat:

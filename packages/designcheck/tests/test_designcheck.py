@@ -253,3 +253,27 @@ def test_a_design_file_on_another_windows_drive_still_renders(monkeypatch):
     result = d.check()
     monkeypatch.setattr("os.path.relpath", other_drive)
     assert "test_designcheck.py:" in str(result)
+
+
+def test_a_held_parameter_is_never_offered_as_the_fix():
+    d = Design("x")
+    width = d.param("width", 40 * mm, min=20 * mm, max=60 * mm, held=True)
+    d.require(width <= 35 * mm, "fits the slot")
+    [found] = d.check().diagnostics
+    assert not found.fixes and "`width` is held" in " ".join(found.help)
+
+
+def test_a_claim_is_judged_at_the_held_value_not_across_its_range():
+    d = Design("x")
+    width = d.param("width", 40 * mm, min=20 * mm, max=60 * mm, held=True)
+    d.prove(width <= 45 * mm, "fits")
+    assert d.check().ok, str(d.check())
+    assert codes(d.check(width=46)) == ["D030"]
+
+
+def test_requirements_that_a_held_value_rules_out_conflict():
+    d = Design("x")
+    width = d.param("width", 40 * mm, min=20 * mm, max=60 * mm, held=True)
+    gap = d.param("gap", 5 * mm, min=1 * mm, max=10 * mm)
+    d.require(width + gap <= 30 * mm, "fits the slot")
+    assert codes(d.check()) == ["D010"]
