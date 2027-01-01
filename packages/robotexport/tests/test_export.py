@@ -9,6 +9,7 @@ from cadcore.report import Verdict
 from robots import ALUMINIUM, arm, box, four_bar, link, pendulum
 
 import mujoco
+import trimesh
 from robotexport.cli import main
 from robotexport.export import export
 from robotexport.model import Closure, Link, Robot, mass_properties
@@ -164,3 +165,74 @@ def test_command_line_runs_a_robot_file(tmp_path, capsys):
     assert main([str(f), "-o", str(tmp_path / "out")]) == 0
     assert (tmp_path / "out" / "one.urdf").exists() and "pass" in capsys.readouterr().out
     assert main([str(tmp_path / "none.py")]) == 2
+
+
+def test_a_rounded_part_exports(tmp_path):
+    from build123d import Box, Sphere, fillet
+
+    robot = Robot("round", [Link("base", [Sphere(10), fillet(Box(20, 20, 10).edges(), 2)], ALUMINIUM)], [])
+    assert export(robot, tmp_path).ok
+
+
+def test_a_mesh_too_big_for_mujoco_is_refused(tmp_path):
+    ball = trimesh.creation.icosphere(subdivisions=7, radius=10)
+    report = export(Robot("big", [Link("base", [ball], ALUMINIUM)], []), tmp_path / "out")
+    assert report.verdict == Verdict.FAIL and "200000" in str(report) and not (tmp_path / "out").exists()
+
+
+def test_two_robots_in_one_folder_keep_their_own_meshes(tmp_path):
+    for name, size in (("small", 5), ("large", 20)):
+        export(Robot(name, [link("base", (size, size, size), (0, 0, 0))], []), tmp_path)
+    for name, size in (("small", 5), ("large", 20)):
+        mesh = mujoco.MjModel.from_xml_path(str(tmp_path / f"{name}.xml"))
+        assert np.ptp(mesh.mesh_vert[:, 0]) == pytest.approx(size / 1000, rel=1e-3)
+    assert (tmp_path / "small.urdf").read_text().count("meshes/small/base.stl") == 2
+
+
+def test_two_robots_with_one_name_are_not_written(tmp_path, capsys):
+    f = tmp_path / "r.py"
+    f.write_text("import trimesh\nfrom robotexport.model import Link, Robot\n"
+                 "a = Robot('one', [Link('base', [trimesh.creation.box((5, 5, 5))], 1.2)], [])\n"
+                 "b = Robot('One', [Link('base', [trimesh.creation.box((9, 9, 9))], 1.2)], [])\n")
+    assert main([str(f), "-o", str(tmp_path / "out")]) == 2 and not (tmp_path / "out").exists()
+
+
+def named(a, b, joint):
+    return Robot("r", [link(a, (5, 5, 5), (0, 0, 0)), link(b, (5, 5, 5), (10, 0, 0))], [hinge(joint, a, b)])
+
+
+@pytest.mark.parametrize("make,says", [
+    (lambda: named("Arm", "arm", "j"), "same name"),
+    (lambda: named("a", "b", "a"), "same name"),
+    (lambda: named("world", "b", "j"), "reserved"),
+    (lambda: named("a", "b", "a_to_world"), "reserved"),
+    (lambda: named("a", "b", "__j__"), "reserved"),
+    (lambda: two(hinge(), closures=[Closure("c", "a", "a", (0, 0, 0), (0, 0, 1))]), "itself"),
+    (lambda: Closure("c", "a", "b", (0, 0, 0), (0, 0, 1), (90, -90)), "limits"),
+])
+def test_names_and_loops_that_would_not_load_are_refused(make, says):
+    with pytest.raises(ValueError, match=says):
+        make()
+
+
+def test_limits_on_a_loop_joint_are_written_where_they_can_be(tmp_path):
+    base = four_bar()
+    c = base.closures[0]
+    robot = Robot("fourbar", base.links, base.joints, [Closure(c.name, c.link_a, c.link_b, c.origin, c.axis, (-45, 45))])
+    report = export(robot, tmp_path)
+    assert yaml.safe_load((tmp_path / "fourbar.loops.yaml").read_text())["loops"][0]["limits"] == [-45, 45]
+    assert "R004" in [d.code for d in report.diagnostics]
+
+
+def test_an_old_loop_file_does_not_survive_a_robot_without_loops(tmp_path):
+    export(four_bar(), tmp_path)
+    bar = four_bar()
+    export(Robot("fourbar", bar.links, bar.joints), tmp_path)
+    assert not (tmp_path / "fourbar.loops.yaml").exists()
+
+
+@pytest.mark.parametrize("body", ["import sys\nsys.exit(0)\n", "raise SystemExit\n"])
+def test_a_robot_file_that_exits_is_not_a_pass(tmp_path, capsys, body):
+    f = tmp_path / "r.py"
+    f.write_text(body)
+    assert main([str(f)]) == 2 and "unknown" in capsys.readouterr().out
