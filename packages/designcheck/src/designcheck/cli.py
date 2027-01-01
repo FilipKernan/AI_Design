@@ -29,6 +29,9 @@ def main(argv=None) -> int:
         results = [d.check(geometry=not a.fast) for d in designs]
     except DesignError as e:
         results = [Result(path.name, [Diagnostic(e.code, "error", e.message, [e.span], [], [e.help] if e.help else [])], [], [])]
+    except Exception as e:  # the design file is a program, so anything can go wrong in it
+        print(f"designcheck: {path.name}: {type(e).__name__}: {e}", file=sys.stderr)
+        return 2
     if not results:
         print(f"designcheck: no Design found in {a.file}", file=sys.stderr)
         return 2
