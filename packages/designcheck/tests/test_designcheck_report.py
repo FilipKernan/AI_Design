@@ -81,3 +81,13 @@ def test_the_fix_says_what_to_do_not_what_the_code_means():
     d.measured("height", lambda p: 3, unit=mm, min=4 * mm)
     [found] = d.check().to_report().diagnostics
     assert found.code == "D040" and found.fix.startswith("change")
+
+
+def test_the_shared_report_works_for_a_file_on_another_windows_drive(monkeypatch):
+    def other_drive(*a, **k):
+        raise ValueError("path is on mount 'C:', start on mount 'D:'")
+
+    result = design(2).check()
+    monkeypatch.setattr("os.path.relpath", other_drive)
+    [found] = result.to_report().diagnostics
+    assert "test_designcheck_report.py:" in found.source
