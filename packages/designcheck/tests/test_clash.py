@@ -243,3 +243,43 @@ def test_a_design_warns_when_a_pass_rests_on_samples():
     assert result.ok
     [note] = result.diagnostics
     assert note.code == "D061" and note.level == "warning"
+
+
+def shaft_in_bore(radius, shaft_extra=0.0):
+    """A shaft standing in a ring whose bore has the same radius, turning."""
+    ring = trimesh.creation.annulus(r_min=radius, r_max=radius + 4, height=8, sections=64)
+    shaft = trimesh.creation.cylinder(radius=radius + shaft_extra, height=8, sections=64)
+    spin = RotatingJoint("spin", "ring", "shaft", (0, 0, 1), (0, 360))
+    return {"ring": ring, "shaft": shaft}, [spin]
+
+
+@pytest.mark.parametrize("mark", ["sliding", "touching"])
+@pytest.mark.parametrize("radius", [5, 8, 22])
+def test_a_shaft_in_a_bore_of_the_same_size_is_not_an_overlap(radius, mark):
+    parts, joints = shaft_in_bore(radius)
+    report = check_clashes(parts, joints, **{mark: [("ring", "shaft")]})
+    assert report.ok, str(report)
+
+
+@pytest.mark.parametrize("radius", [5, 8, 22])
+def test_a_shaft_too_big_for_its_bore_is_still_found(radius):
+    parts, joints = shaft_in_bore(radius, shaft_extra=0.2)
+    assert not check_clashes(parts, joints, sliding=[("ring", "shaft")]).ok
+
+
+@pytest.mark.parametrize("name,value", [("gap", float("nan")), ("gap", -1), ("print_error", float("inf"))])
+def test_impossible_margins_are_refused(name, value):
+    with pytest.raises(ValueError, match=name):
+        check_clashes({"base": post(45, 50), "arm": ARM}, [SHOULDER], **{name: value})
+
+
+def test_negative_play_is_refused():
+    with pytest.raises(ValueError, match="play"):
+        RotatingJoint("j", "a", "b", (0, 0, 1), (0, 1), play=-0.1, bearing_spacing=5)
+
+
+def test_an_inside_out_part_is_named():
+    flipped = box((0, 10), (0, 10), (0, 10))
+    flipped.invert()
+    with pytest.raises(ValueError, match="'base'.*inside out"):
+        check_clashes({"base": flipped, "arm": ARM}, [SHOULDER], touching=[("arm", "base")])
