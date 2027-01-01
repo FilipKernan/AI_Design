@@ -87,3 +87,22 @@ def test_command_line_writes_the_mesh_only_when_it_passes_and_prints_clean_json(
     assert json.loads(capsys.readouterr().out)[0]["verdict"] == "pass"
     assert main([str(bad), "-o", str(out)]) == 1 and not (out / "cut.stl").exists()
     assert main([str(tmp_path / "none.py")]) == 2
+
+
+def test_the_shape_settles_into_solid_and_empty():
+    result = optimize(cantilever(iterations=60))
+    assert not result.report.diagnostics, str(result.report)
+
+
+def test_large_grids_need_even_sides_for_the_fast_solver():
+    assert cantilever(size=(64, 16, 32)).shape == (64, 16, 32)  # 32,768 cells
+    with pytest.raises(ValueError, match="even"):
+        cantilever(size=(64, 15, 32), loads=[Load(Region((64, 0, 0), (64, 15, 2)), (0, 0, -10))])
+
+
+def test_an_even_grid_gives_the_same_stiffness_as_an_odd_one_solved_directly():
+    def beam(width):
+        study = cantilever(size=(16, width, 8), fixed=[Region((0, 0, 0), (0, width, 8))],
+                           loads=[Load(Region((16, 0, 0), (16, width, 2)), (0, 0, -float(width)))])
+        return compliance(study, np.ones(study.shape)) / width
+    assert beam(4) == pytest.approx(beam(5), rel=0.03)
