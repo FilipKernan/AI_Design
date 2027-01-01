@@ -106,3 +106,31 @@ def test_mcp_checks_part_files(tmp_path):
     out = call(parts=paths, screws=[screw])
     assert out["verdict"] == "fail" and out["diagnostics"][0]["code"] == "D100"
     assert call(parts=paths, screws=[{"name": "s1"}])["verdict"] == "unknown"
+
+
+def test_a_check_that_cannot_run_inside_a_design_is_unknown_not_a_crash(monkeypatch):
+    def broken(self):
+        raise RuntimeError("kernel failed")
+
+    monkeypatch.setattr("designcheck.access.ToolCheck.run", broken)
+    d = Design("lid")
+    d.accessible("screws", lambda p: {"parts": plate(), "screws": [SCREW]})
+    report = d.check().to_report()
+    assert report.verdict == Verdict.UNKNOWN and report.diagnostics[0].fix
+
+
+def test_a_travel_too_short_to_be_out_still_finds_what_is_in_the_way():
+    parts = {"block": box((10, 10, 10), (0, 0, 5)), "plate": box((10, 10, 2), (0, 0, 31))}
+    report = check_access(parts, inserts=[Insert("block", out=(0, 0, 1), travel=5)])
+    assert codes(report) == ["D101"]
+
+
+@pytest.mark.parametrize("head", [(0, 0), (0, 0, float("nan")), (0, float("inf"), 0)])
+def test_a_screw_head_that_is_not_a_point_is_refused(head):
+    with pytest.raises(ValueError, match="head"):
+        Screw("s", head, (0, 0, 1), "M3")
+
+
+def test_a_part_cannot_be_in_its_own_way():
+    with pytest.raises(ValueError, match="itself"):
+        Insert("block", (0, 0, 1), 5, past=("block",))
