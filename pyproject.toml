@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Python CAD stack for 3D-printed robots (working name)"
 requires-python = ">=3.13,<3.14"
 license = "Apache-2.0"
-dependencies = ["fits", "printcheck[cad,mcp]", "designcheck[print,clash]"]
+dependencies = ["fits", "printcheck[cad,mcp]", "designcheck[print,clash,sketch]", "sketchsolve"]
 
 [dependency-groups]
 dev = ["pytest>=8", "numpy", "matplotlib"]
@@ -32,7 +32,8 @@ members = ["packages/*"]
 fits = { workspace = true }
 printcheck = { workspace = true }
 designcheck = { workspace = true }
+sketchsolve = { workspace = true }
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "packages/printcheck/tests", "packages/designcheck/tests"]
+testpaths = ["tests", "packages/printcheck/tests", "packages/designcheck/tests", "packages/sketchsolve/tests"]
 pythonpath = ["."]

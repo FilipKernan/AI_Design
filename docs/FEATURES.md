@@ -14,7 +14,7 @@ Status: **Review** = code exists and is in a pull request. **Partial** = some of
 | 4 | `fits`: coupons and fit sizing | Your printed coupons and measurements | Review |
 | 5 | Clash checks in motion (own milestone with fits) | Overlap depth, naming the dimensions behind a clash, guarantee for 2-3 joints | Review |
 | 6 | Shared joint definition | Bearing pair, fits on the joint, hard stops, keep-out shapes | Partial |
-| 7 | `sketchsolve`: sketch constraints | Lines, arcs, circles, ellipses, splines, conflicts, flip detection | To do |
+| 7 | `sketchsolve`: sketch constraints | Ellipses and splines. Lines, arcs, circles, conflicts and flips are done | Review |
 | 8 | `intake`: drawings + short description to a design | Read, confirm, build, compare | To do |
 | 9 | `robotexport`: MJCF, URDF, SDF | Try `sw2robot` first; mass and inertia; loop files | To do |
 | 10 | `linkage`: closed loops | Flat one-loop and multi-loop, 3D, multi-motor, geared | To do |
@@ -36,6 +36,18 @@ Status: **Review** = code exists and is in a pull request. **Partial** = some of
 | Assembly access (can a tool reach each screw), tolerance odds | To do |
 | Stress analysis (Gmsh + CalculiX), MuJoCo robustness tests | To do |
 | Before public release: contribution guide, package names, Windows and macOS tests | Partial |
+
+## Design rules and review follow-ups
+
+| Item | Status |
+|------|--------|
+| Small `core` package (joint, units, report, profiles) with an import-linter check in CI | To do |
+| One report shape and exit codes 0, 1, 2 across `printcheck`, `designcheck`, `fits`, `sketchsolve` | To do |
+| One set of printer names and build volumes (`fits` and `printcheck` differ) | To do |
+| Engraved coupon labels fail `printcheck`'s wall check: needs a printed coupon to settle | To do |
+| A part floating above the rest is only a `printcheck` warning | To do |
+| `fits learn` replaces a calibration with only the sheets given | To do |
+| CI does not install PrusaSlicer, so the slicer tests are skipped there | To do |
 
 ## Later or on hold
 
