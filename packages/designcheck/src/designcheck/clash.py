@@ -157,6 +157,10 @@ class _Fixed:
         self.manager.add_object("fixed", mesh)
 
     def gap(self, moving: trimesh.Trimesh, transform) -> tuple[float, np.ndarray]:
+        # Ask about overlap first: FCL can abort the process if asked the distance between overlapping meshes.
+        hit, contacts = self.manager.in_collision_single(moving, transform=transform, return_data=True)
+        if hit:
+            return 0.0, np.mean([c.point for c in contacts], axis=0)
         distance, data = self.manager.min_distance_single(moving, transform=transform, return_data=True)
         point = np.mean(list(data._points.values()), axis=0)
         if distance > 0:  # surfaces apart, but one part may sit wholly inside the other
