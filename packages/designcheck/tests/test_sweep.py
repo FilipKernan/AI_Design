@@ -5,7 +5,7 @@ import pytest
 from cadcore.report import Verdict
 
 from designcheck.cli import main
-from designcheck.design import Design
+from designcheck.design import Design, Diagnostic as Finding
 from designcheck.expr import mm
 from designcheck.mcp_server import server
 from designcheck.sweep import sweep
@@ -65,12 +65,16 @@ def test_the_same_seed_builds_the_same_sizes():
     assert first == second
 
 
-@pytest.mark.parametrize("design,why", [
-    (plate(lambda p: 1, require=lambda w, h: w >= 100 * mm), "no size"), (Design("empty"), "geometry")])
-def test_with_nothing_to_build_it_is_unknown(design, why):
-    report = sweep(design)
+def test_with_no_geometry_it_is_unknown():
+    report = sweep(Design("empty"))
     found, = report.diagnostics
-    assert report.verdict == Verdict.UNKNOWN and found.code == "D082" and why in found.message
+    assert report.verdict == Verdict.UNKNOWN and found.code == "D082" and "geometry" in found.message
+
+
+def test_requirements_no_size_meets_fail_and_the_sweep_says_it_built_none():
+    report = sweep(plate(lambda p: 1, require=lambda w, h: w >= 100 * mm))
+    assert report.verdict == Verdict.FAIL
+    assert any(d.code == "D082" and "no size" in d.message for d in report.diagnostics)
 
 
 def test_a_negative_number_of_random_sizes_is_refused():
@@ -96,3 +100,48 @@ def test_the_command_line_and_mcp_sweep_the_same(tmp_path, capsys):
     reply = asyncio.run(server.call_tool("sweep_design", {"file_path": str(f)}))
     from_mcp = json.loads(reply.content[0].text)
     assert from_mcp["verdict"] == "fail" and from_mcp["designs"] == [from_cli]
+
+
+def codes(report):
+    return [d.code for d in report.diagnostics]
+
+
+def test_the_size_as_written_is_checked_too():
+    def build(p):
+        if p.w == 20 and p.h == 5:
+            raise ValueError("fails as written")
+        return 1
+
+    assert sweep(plate(build), random=0).verdict != Verdict.PASS
+
+
+def test_a_requirement_broken_as_written_still_fails():
+    report = sweep(plate(lambda p: 1, require=lambda w, h: w <= 15 * mm))
+    assert report.verdict == Verdict.FAIL and "D020" in codes(report)
+
+
+def test_the_report_says_how_many_sizes_were_built():
+    names = [c.name for c in sweep(plate(lambda p: 1, require=lambda w, h: w <= 30 * mm)).checks]
+    assert any(name.startswith("sweep, ") and "of" in name and name.endswith("sizes") for name in names)
+
+
+def test_too_few_sizes_to_call_it_swept_is_unknown():
+    report = sweep(plate(lambda p: 1, require=lambda w, h: (w >= 20 * mm) & (w <= 20 * mm)), random=0)
+    assert report.verdict == Verdict.UNKNOWN and codes(report) == ["D082"]
+
+
+@pytest.mark.parametrize("error", [ImportError("no module named not_installed_cad"),
+                                   FileNotFoundError("no slicer on this machine")])
+def test_a_missing_tool_is_unknown_not_a_broken_design(error):
+    def build(p):
+        raise error
+
+    report = sweep(plate(build))
+    assert report.verdict == Verdict.UNKNOWN and "D083" in codes(report) and "D080" not in codes(report)
+
+
+def test_an_undecided_finding_stays_undecided():
+    d = plate(lambda p: 1)
+    d._measures[0].run = lambda: [Finding("D073", "error", "no answer")]
+    report = sweep(d)
+    assert report.verdict == Verdict.UNKNOWN and "D083" in codes(report) and "D081" not in codes(report)
