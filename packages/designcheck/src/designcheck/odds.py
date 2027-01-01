@@ -40,12 +40,12 @@ class OddsCheck:
             for i in broke:
                 failed[i] += 1
         share = met / self.samples
-        self.name = f"tolerance odds: {share:.1%} of {self.samples} parts meet every requirement"
+        self.name = f"tolerance odds: {share:.2%} of {self.samples} parts meet every requirement"
         if share >= self.need:
             return []
         count, (_, why, span) = max(zip(failed, design._requires), key=lambda item: item[0])
-        return [Diagnostic("D092", Verdict.FAIL, f"only {share:.1%} of parts meet every requirement; most often "
-                           f"it is '{why}' that fails ({count / self.samples:.1%})", value=share, limit=self.need,
+        return [Diagnostic("D092", Verdict.FAIL, f"only {share:.2%} of parts meet every requirement; most often "
+                           f"it is '{why}' that fails ({count / self.samples:.2%})", value=share, limit=self.need,
                            method=self.method, source=f"{span.file}:{span.line}", fix=HOW_TO_FIX["D092"])]
 
     def _unknown(self, message):
