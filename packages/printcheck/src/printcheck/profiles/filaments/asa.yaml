@@ -1,0 +1,7 @@
+name: ASA
+density: 1.04            # g/cm3
+nozzle_temp: 260         # deg C, typical printing temperature
+bed_temp: 90             # deg C, typical
+max_overhang_angle: 45   # deg from vertical that prints without support
+needs_enclosure: true
+max_bridge: 10          # mm, longest gap it crosses without support

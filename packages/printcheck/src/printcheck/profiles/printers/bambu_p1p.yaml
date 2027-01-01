@@ -1,0 +1,7 @@
+name: Bambu Lab P1P
+build_volume: [256, 256, 250]        # mm: X, Y, Z (advertised as 256 tall; OrcaSlicer stops at 250)
+excluded_areas: [[0, 0, 18, 28]]     # mm: x0, y0, x1, y1 (front-left corner, filament cutter)
+nozzle_diameter: 0.4                 # mm
+max_nozzle_temp: 300                 # deg C
+max_bed_temp: 100                    # deg C
+enclosed: false
