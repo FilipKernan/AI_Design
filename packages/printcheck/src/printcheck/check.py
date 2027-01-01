@@ -117,5 +117,5 @@ def check(part, printer, filament, *, nozzle_diameter=None, layer_height=0.2, or
         bed_fit=fits, overhang_area=round(sum(r.value for r in regions), 2),
         min_wall=rounded(t.minimum(True)), min_floor=rounded(t.minimum(False)), issues=issues,
         bridge_area=round(sum(r.value for r in everything) - sum(r.value for r in regions), 2),
-        better_rotation=better, slice=sliced,
+        better_rotation=better, slice=sliced, skipped=() if orient else ("orientation",),
     )

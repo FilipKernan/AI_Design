@@ -74,3 +74,10 @@ def test_command_line_exit_codes_and_shape(tmp_path, capsys, body, code):
     assert main([str(f), "--json"]) == code
     [out] = json.loads(capsys.readouterr().out)
     assert out["verdict"] == ["pass", "fail", "unknown"][code] and "checks" in out
+
+
+def test_the_fix_says_what_to_do_not_what_the_code_means():
+    d = design()
+    d.measured("height", lambda p: 3, unit=mm, min=4 * mm)
+    [found] = d.check().to_report().diagnostics
+    assert found.code == "D040" and found.fix.startswith("change")

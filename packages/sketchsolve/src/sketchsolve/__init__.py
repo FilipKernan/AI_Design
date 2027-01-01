@@ -15,10 +15,10 @@ import statistics
 from dataclasses import dataclass, field
 
 from planegcs import Sketch as _Gcs
+from cadcore.report import CheckRun, Diagnostic, Report, Verdict
 
 RESIDUAL = 1e-6  # largest constraint error accepted as solved
 STEPS = (8, 32)  # when one jump from the last good shape fails, walk there in this many steps
-
 
 @dataclass
 class SketchResult:
@@ -42,6 +42,20 @@ class SketchResult:
         if self.unsolved:
             return "unknown"
         return "fail" if self.conflicts or self.dof or self.problem else "pass"
+
+    def to_report(self) -> Report:
+        message = str(self)
+        if self.unsolved and not self.conflicts:
+            found = ("S004", Verdict.UNKNOWN, "draw the rough sketch closer to the dimensions, or check they can hold together")
+        elif self.conflicts:
+            found = ("S001", Verdict.FAIL, "remove or change one of the constraints named")
+        elif self.dof:
+            found = ("S002", Verdict.FAIL, "dimension or constrain what can still move")
+        else:
+            found = ("S003", Verdict.FAIL, "redraw the outline so it is closed, doesn't cross itself and keeps its shape")
+        code, verdict, fix = found
+        problems = () if self.ok else (Diagnostic(code, verdict, message, method="measured", source="sketch", fix=fix),)
+        return Report("sketch", (CheckRun("sketch", "measured", problems),))
 
     def __str__(self) -> str:
         lines = []

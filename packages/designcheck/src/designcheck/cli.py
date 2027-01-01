@@ -5,6 +5,8 @@ import runpy
 import sys
 from pathlib import Path
 
+from cadcore.report import Verdict, worst
+
 from .design import EXPLAIN, Design, Diagnostic, Result
 from .expr import DesignError
 
@@ -39,7 +41,8 @@ def main(argv=None) -> int:
         print("[" + ",\n".join(r.to_json() for r in results) + "]")
     else:
         print("\n\n".join(map(str, results)))
-    return 0 if all(r.ok for r in results) else 1
+    verdicts = worst(r.to_report().verdict for r in results)
+    return {Verdict.PASS: 0, Verdict.FAIL: 1, Verdict.UNKNOWN: 2}[verdicts]
 
 
 if __name__ == "__main__":

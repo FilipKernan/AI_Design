@@ -9,10 +9,12 @@ from fractions import Fraction
 from types import SimpleNamespace
 
 import z3
+from cadcore import report as shared
 
 from .expr import Constraint, DesignError, Expr, Span, caller, show
 
 TIMEOUT_MS = 5000
+UNDECIDED = ("D002", "D031", "D042", "D073")  # not a pass, and not shown to fail either
 
 EXPLAIN = {
     "D001": "Units don't match, like adding a length to a mass.",
@@ -56,6 +58,17 @@ class Diagnostic:
     fixes: list[Fix] = field(default_factory=list)
     data: dict = field(default_factory=dict)
 
+    def to_shared(self, method: str) -> shared.Diagnostic:
+        verdict = (shared.Verdict.PASS if self.level == "warning" else
+                   shared.Verdict.UNKNOWN if self.code in UNDECIDED or self.data.get("verdict") == "unknown" else
+                   shared.Verdict.FAIL)
+        number = lambda key: self.data.get(key) if isinstance(self.data.get(key), (int, float)) else None
+        at = f"{os.path.relpath(self.spans[0].file)}:{self.spans[0].line}" if self.spans else ""
+        fix = [*self.help, *(f.message for f in self.fixes)] or [EXPLAIN[self.code]]
+        return shared.Diagnostic(self.code, verdict, self.message, shared.Severity(self.level), number("value"),
+                                 number("limit"), location=self.data.get("location"), method=method, source=at,
+                                 fix="; ".join(fix))
+
     def render(self) -> str:
         out = [f"{self.level}[{self.code}]: {self.message}"]
         width = max((len(str(sp.line)) for sp in self.spans), default=1)
@@ -73,13 +86,24 @@ class Result:
     diagnostics: list[Diagnostic]
     proven: list[str]
     skipped: list[str]
+    ran: list[tuple[str, str, list[Diagnostic]]] = field(default_factory=list)  # each check, its method and findings
+    left_out: list[str] = field(default_factory=list)  # checks not run on request
 
     @property
     def ok(self) -> bool:
         return not any(d.level == "error" for d in self.diagnostics)
 
+    def to_report(self) -> shared.Report:
+        ran = self.ran or [("design", "static", self.diagnostics)]
+        return shared.Report(self.name, tuple(shared.CheckRun(name, method, tuple(d.to_shared(method) for d in found))
+                                              for name, method, found in ran), (*self.left_out, *self.skipped))
+
     def to_dict(self) -> dict:
-        return {"design": self.name, "ok": self.ok, **{k: v for k, v in asdict(self).items() if k != "name"}}
+        """The shared report, with source lines, fixes and proofs beside each finding."""
+        out = self.to_report().to_dict()
+        for entry, mine in zip(out["diagnostics"], self.diagnostics):
+            entry.update({k: v for k, v in asdict(mine).items() if k != "message"})
+        return {**out, "design": self.name, "ok": self.ok, "proven": self.proven}
 
     def to_json(self) -> str:
         return json.dumps(self.to_dict(), indent=2, ensure_ascii=False)
@@ -148,19 +172,20 @@ class Design:
         limits = {k: unit._same(v, "compare") for k, v in (("min", min), ("max", max), ("equals", equals)) if v is not None}
         if not limits or (equals is not None) != (within is not None):
             raise DesignError("D002", "give min, max, or equals together with within")
-        self._measures.append(("measure", name, fn, unit, limits, None if within is None else unit._same(within, "compare"), caller()))
+        self._measures.append(Measurement(name, caller(), fn, unit, limits,
+                                          None if within is None else unit._same(within, "compare")))
 
     def printable(self, name: str, part, *, printer, filament, **options) -> None:
         """Run printcheck on part(p)."""
-        self._measures.append(("print", name, part, printer, filament, options, caller()))
+        self._measures.append(PrintCheck(name, caller(), part, printer, filament, options))
 
     def moves(self, name: str, assembly, **options) -> None:
         """Check for clashes in motion. assembly(p) returns (parts, joints); options go to check_clashes."""
-        self._measures.append(("moves", name, assembly, options, caller()))
+        self._measures.append(MotionCheck(name, caller(), assembly, options))
 
     def sketch(self, name: str, sketch, params=None) -> None:
         """Check a sketchsolve sketch. params(p) returns the values for its named dimensions."""
-        self._measures.append(("sketch", name, sketch, params, caller()))
+        self._measures.append(SketchCheck(name, caller(), sketch, params))
 
     @staticmethod
     def _need_limit(x) -> None:
@@ -248,9 +273,14 @@ class Design:
         env = self.values(**changes)
         found: list[Diagnostic] = []
         proven: list[str] = []
+        ran: list = []
+
+        def done(name):  # what this pass found is everything since the last one finished
+            ran.append((name, "proven", found[sum(len(r[2]) for r in ran):]))
 
         def stop():
-            return Result(self.name, found, proven, [f"{m[1]}" for m in self._measures] if geometry else [])
+            names = [m.name for m in self._measures]
+            return Result(self.name, found, proven, names if geometry else [], ran, [] if geometry else names)
 
         # Pass 1: can the requirements be met at all?
         solver = _solver()
@@ -277,6 +307,7 @@ class Design:
             found.append(Diagnostic("D010", "error", message, [r[2] for r in rows],
                                     [*(f"line {r[2].line}: {r[1]}" for r in rows), f"tried every value in: {ranges}"],
                                     ["relax one of them, or widen a parameter's range"]))
+            done("requirements")
             return stop()
         if answer == z3.unknown:
             found.append(Diagnostic("D031", "error", "couldn't decide whether the requirements can all be met"))
@@ -307,6 +338,8 @@ class Design:
                                     f"{why}: fails within tolerance" if exact else f"{why}: not met", [span], notes, help_, fixes,
                                     {"value": left, "limit": right, "op": limit.op}))
 
+        done("requirements")
+
         # Pass 3: claims about every allowed design
         for claim, why, span in self._claims:
             solver = _solver()
@@ -324,74 +357,105 @@ class Design:
                     f"counterexample: {self._say(bad, claim.params)}",
                     f"there it is {show(claim.left.number(bad), dims)}, and needs {claim.op} {show(claim.right.number(bad), dims)}"],
                     ["add the missing `require`, or narrow a parameter's range"], data={"counterexample": bad}))
+        done("claims")
         if any(d.level == "error" for d in found) or not geometry:
             return stop()
 
         # Pass 4: the real geometry
-        p = SimpleNamespace(**env)
-        for kind, name, fn, *rest, span in self._measures:
+        for check in self._measures:
             try:
-                if kind == "measure":
-                    found += self._run_measure(name, fn, rest, span, env, p)
-                else:
-                    run = {"print": _run_print, "moves": _run_moves, "sketch": _run_sketch}[kind]
-                    found += run(name, fn, rest, span, p)
+                mine = check.run(env)
             except Exception as e:
-                found.append(Diagnostic("D042", "error", f"{name}: {type(e).__name__}: {e}", [span]))
-        return Result(self.name, found, proven, [])
+                mine = [Diagnostic("D042", "error", f"{check.name}: {type(e).__name__}: {e}", [check.span])]
+            found += mine
+            ran.append((check.name, check.method, mine))
+        return Result(self.name, found, proven, [], ran)
 
-    def _run_measure(self, name, fn, rest, span, env, p) -> list[Diagnostic]:
-        unit, limits, within = rest
-        value = float(fn(p)) * unit.number()
+
+class GeometryCheck:
+    """A check on real geometry. Each kind of check is a subclass with its own run."""
+    method = "measured"
+
+    def __init__(self, name: str, span: Span):
+        self.name, self.span = name, span
+
+    def run(self, env: dict) -> list[Diagnostic]:
+        raise NotImplementedError
+
+
+class Measurement(GeometryCheck):
+    def __init__(self, name, span, fn, unit, limits, within):
+        super().__init__(name, span)
+        self.fn, self.unit, self.limits, self.within = fn, unit, limits, within
+
+    def run(self, env):
+        name, unit = self.name, self.unit
+        value = float(self.fn(SimpleNamespace(**env))) * unit.number()
         if not math.isfinite(value):
             raise ValueError(f"the measurement returned {value}, not a number that can be checked")
         out = []
-        for kind, limit in limits.items():
+        for kind, limit in self.limits.items():
             want = limit.number(env)
             if kind == "equals":
-                if abs(value - want) > within.number(env):
-                    out.append(Diagnostic("D041", "error", f"{name}: the geometry doesn't match the formula", [span],
+                if abs(value - want) > self.within.number(env):
+                    out.append(Diagnostic("D041", "error", f"{name}: the geometry doesn't match the formula", [self.span],
                                           [f"geometry gives {show(value, unit.dims)}, the formula gives {show(want, unit.dims)}"],
                                           ["fix whichever is wrong before trusting the other checks"], data={"value": value, "limit": want}))
             elif (value < want) if kind == "min" else (value > want):
-                out.append(Diagnostic("D040", "error", f"{name}: {'under' if kind == 'min' else 'over'} its limit", [span],
+                out.append(Diagnostic("D040", "error", f"{name}: {'under' if kind == 'min' else 'over'} its limit", [self.span],
                                       [f"measured {show(value, unit.dims)}, {kind} is {show(want, unit.dims)}"],
                                       data={"value": value, "limit": want}))
         return out
 
 
-def _run_print(name, part, rest, span, p) -> list[Diagnostic]:
-    from printcheck import check
+class PrintCheck(GeometryCheck):
+    def __init__(self, name, span, part, printer, filament, options):
+        super().__init__(name, span)
+        self.part, self.printer, self.filament, self.options = part, printer, filament, options
 
-    printer, filament, options = rest
-    report = check(part(p), printer, filament, **options)
-    return [Diagnostic("D050", i.severity, f"{name}: {i.check}: {i.message}", [span],
-                       [] if i.location is None else ["at ({:.1f}, {:.1f}, {:.1f}) mm".format(*i.location)],
-                       data={"value": i.value, "limit": i.limit, "location": i.location}) for i in report.issues]
+    def run(self, env):
+        from printcheck import check
 
-
-def _run_moves(name, assembly, rest, span, p) -> list[Diagnostic]:
-    from .clash import check_clashes
-
-    (options,) = rest
-    report = check_clashes(*assembly(p), **options)
-    found = [Diagnostic("D060", "error", f"{name}: {c}", [span], data=asdict(c)) for c in report.clashes]
-    if report.sampled:
-        pairs = ", ".join(f"{a}/{b}" for a, b in report.sampled)
-        found.append(Diagnostic("D061", "warning", f"{name}: {pairs} checked at sampled poses only, "
-                                "so a clash could be missed", [span]))
-    return found
+        report = check(self.part(SimpleNamespace(**env)), self.printer, self.filament, **self.options)
+        return [Diagnostic("D050", d.severity.value, f"{self.name}: {d.message}", [self.span],
+                           [] if d.location is None else ["at ({:.1f}, {:.1f}, {:.1f}) mm".format(*d.location)],
+                           data={"value": d.value, "limit": d.limit, "location": d.location, "verdict": d.verdict.value})
+                for d in report.to_report().diagnostics]
 
 
-def _run_sketch(name, sketch, rest, span, p) -> list[Diagnostic]:
-    (params,) = rest
-    result = sketch.solve(**(params(p) if params else {}))
-    if result.ok:
-        return []
-    code = ("D073" if result.verdict == "unknown" else
-            "D070" if result.conflicts else "D071" if result.dof else "D072")
-    return [Diagnostic(code, "error", f"{name}: {result}", [span],
-                       data={"conflicts": result.conflicts, "loose": result.loose, "dof": result.dof})]
+class MotionCheck(GeometryCheck):
+    method = "conservative"  # or sampled, once a run finds a pair it could only sample
+
+    def __init__(self, name, span, assembly, options):
+        super().__init__(name, span)
+        self.assembly, self.options = assembly, options
+
+    def run(self, env):
+        from .clash import check_clashes
+
+        report = check_clashes(*self.assembly(SimpleNamespace(**env)), **self.options)
+        self.method = "sampled" if report.sampled else type(self).method
+        found = [Diagnostic("D060", "error", f"{self.name}: {c}", [self.span], data=asdict(c)) for c in report.clashes]
+        if report.sampled:
+            pairs = ", ".join(f"{a}/{b}" for a, b in report.sampled)
+            found.append(Diagnostic("D061", "warning", f"{self.name}: {pairs} checked at sampled poses only, "
+                                    "so a clash could be missed", [self.span]))
+        return found
+
+
+class SketchCheck(GeometryCheck):
+    def __init__(self, name, span, sketch, params):
+        super().__init__(name, span)
+        self.sketch, self.params = sketch, params
+
+    def run(self, env):
+        result = self.sketch.solve(**(self.params(SimpleNamespace(**env)) if self.params else {}))
+        if result.ok:
+            return []
+        code = ("D073" if result.verdict == "unknown" else
+                "D070" if result.conflicts else "D071" if result.dof else "D072")
+        return [Diagnostic(code, "error", f"{self.name}: {result}", [self.span],
+                           data={"conflicts": result.conflicts, "loose": result.loose, "dof": result.dof})]
 
 
 def _exact(x: float):

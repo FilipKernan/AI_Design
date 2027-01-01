@@ -33,7 +33,7 @@ def main(argv=None) -> int:
         print(f"printcheck: {e}", file=sys.stderr)
         return 2
     print(report.to_json() if a.json else report)
-    return 0 if report.ok else 1
+    return report.to_report().exit_code
 
 
 if __name__ == "__main__":
