@@ -190,19 +190,28 @@ class _Search:
         study.optimize(self.trial, n_trials=s.trials)
 
 
+def _support(use: Use) -> float:
+    return sum(cm3 for label, cm3 in use.by_type.items() if label.startswith("Support"))
+
+
 def _tops(study: Tune, slicer, best: Candidate, density: float) -> Candidate:
     """Slice the winner flat and curved, and use curved only where it is clearly better and safe."""
     flat, bent = (slicer.tops(best.mesh, best.settings, curved) for curved in (False, True))
     plain, use = read(flat.gcode), read(bent.gcode)
-    errors = f"top surface error {flat.rms_mm:.3f} mm flat, {bent.rms_mm:.3f} mm curved"
+    measured = flat.rms_mm is not None and bent.rms_mm is not None
+    errors = measured and f"top surface error {flat.rms_mm:.3f} mm flat, {bent.rms_mm:.3f} mm curved"
     if bent.hits:
         why = f"the head would hit the part on {bent.hits} moves"
     elif bent.unreachable:
         why = "the head can't reach a top that would need curving"
+    elif _support(use) < 0.5 * _support(plain):
+        why = "curved slicing leaves out the support this part needs"
     elif not bent.curved_mm2:
         why = "no top here is one to curve"
     elif not bent.checked:
         why = "the head clearance check didn't run, so the curved file isn't trusted"
+    elif not measured:
+        why = "the slicer didn't measure the top surface error"
     elif not bent.rms_mm < BETTER * flat.rms_mm:
         why = f"not enough better: {errors}"
     elif use.claimed > HEAVIER * plain.claimed:
