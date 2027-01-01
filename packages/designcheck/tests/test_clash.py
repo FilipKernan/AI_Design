@@ -109,7 +109,7 @@ def test_joint_play_adds_tip_wobble_to_the_gap():
 
 
 ELBOW = RotatingJoint("elbow", parent="arm", child="forearm", axis=(0, 0, 1), origin=(60, 0, 0),
-                      limits=(-150, 150))
+                      limits=(-180, 180))
 
 
 def test_two_joints_between_parts_are_sampled_and_say_so():
@@ -138,4 +138,5 @@ def test_mesh_with_holes_is_rejected():
 def test_build123d_solids_are_accepted():
     build123d = pytest.importorskip("build123d")
     parts = {"base": build123d.Pos(15, 0, 0) * build123d.Box(5, 5, 5), "arm": build123d.Box(10, 4, 4)}
-    assert not check_clashes(parts, [], gap=6.0).ok
+    assert not check_clashes(parts, [], gap=8.0).ok  # they are 7.5 mm apart
+    assert check_clashes(parts, [], gap=7.0).ok
