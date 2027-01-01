@@ -28,13 +28,17 @@ print(lift.check({"a": (-60, 60)}))   # can it close, is anything loose, where d
 
 - Links are drawn assembled, with every joint at 0.
 - A loop left open by more than 0.001 mm is an error, never a nearest guess.
-- Solving walks in 2° steps from the drawn position, so it stays in that arrangement.
+- Solving walks in 2° steps from the drawn position, carrying on the way it was going.
+- Past a lock-up it can go either way. `pose.past_lock_up` says so, and `check` reports unknown.
+- The limits of driven joints, undriven joints and closures all count.
 
 | Code | Means |
 | --- | --- |
 | `L001` | the loops can't close somewhere in the range |
 | `L002` | near lock-up (warning) |
 | `L003` | something can move with every motor held still |
+| `L004` | the range goes through a lock-up (unknown) |
+| `L005` | a joint or closure would pass its limits |
 
 `check` samples 13 positions of each motor (5 with three or more), so it can miss a problem between them.
 

@@ -96,7 +96,9 @@ def test_mujoco_agrees_through_the_range(tmp_path):
     servo = model.joint("a")
     for step in range(3000):
         target = math.radians(50) * min(1, step / 2000)
-        data.qfrc_applied[servo.dofadr[0]] = 2 * (target - data.qpos[servo.qposadr[0]]) - 0.05 * data.qvel[servo.dofadr[0]]
+        # Gains small enough for parts that weigh grams.
+        error = target - data.qpos[servo.qposadr[0]]
+        data.qfrc_applied[servo.dofadr[0]] = 0.01 * error - 0.0005 * data.qvel[servo.dofadr[0]]
         mujoco.mj_step(model, data)
     # A simulation that blew up is reset to the start, which would agree with the solver and prove nothing.
     assert not any(w.number for w in data.warning), "the simulation was unstable"

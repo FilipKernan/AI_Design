@@ -27,11 +27,16 @@ class NoSolution(ValueError):
     """The loops can't close here. There is no nearest guess."""
 
 
+class OutOfLimits(NoSolution):
+    """The loops close only with a joint past its limits."""
+
+
 @dataclass(frozen=True)
 class Pose:
     angles: dict[str, float]  # every joint, degrees
     gap: float                # mm, the widest a loop is open
     margin: float             # smallest over largest singular value: 0 is locked up or loose
+    past_lock_up: bool = False  # the way here went through one, where either arrangement was possible
 
 
 @dataclass(frozen=True)
@@ -46,6 +51,12 @@ class Linkage:
         for field in ("links", "joints", "closures", "drivers"):
             object.__setattr__(self, field, tuple(getattr(self, field)))
         names = [j.name for j in self.joints]
+        for what, given in (("link", self.links), ("driver", self.drivers),
+                            ("joint or closure", names + [c.name for c in self.closures])):
+            if twice := sorted({n for n in given if given.count(n) > 1}):
+                raise ValueError(f"{what} given twice: {', '.join(twice)}")
+        if not self.closures:
+            raise ValueError("there is no loop: give at least one closure")
         if unknown := set(self.drivers) - set(names):
             raise ValueError(f"no joint called {sorted(unknown)[0]!r} to drive")
         children = [j.child for j in self.joints]
@@ -53,11 +64,12 @@ class Linkage:
         ends += [e for c in self.closures for e in (c.link_a, c.link_b)]
         if unknown := set(ends) - set(self.links):
             raise ValueError(f"unknown link {sorted(unknown)[0]!r}")
-        if len(set(children)) != len(children) or len(set(names)) != len(names):
-            raise ValueError("each link hangs from one joint and each joint has its own name; "
-                             "give extra connections as closures")
+        if len(set(children)) != len(children):
+            raise ValueError("each link hangs from one joint; give extra connections as closures")
         for link in self.links:
             self._chain(link)
+        if len(roots := [n for n in self.links if n not in children]) != 1:
+            raise ValueError(f"the joints must make one tree with one root; found roots: {', '.join(roots)}")
 
     def _chain(self, link: str) -> list[RotatingJoint]:
         """The joints that move a link, from the fixed end outwards."""
@@ -133,29 +145,64 @@ class Linkage:
         angles = dict(start.angles) if start else {j.name: 0.0 for j in self.joints}
         came_from = {n: angles[n] for n in self.drivers}
         steps = max(1, math.ceil(max((abs(driven[n] - came_from[n]) for n in self.drivers), default=0) / STEP))
+        passed = bool(start and start.past_lock_up)
+        before = None
         for i in range(1, steps + 1):
             here = {n: came_from[n] + (driven[n] - came_from[n]) * i / steps for n in self.drivers}
-            angles = self._close(here, angles)
-        margin = 1.0
-        if self._free:
-            values = np.linalg.svd(self._jacobian(angles), compute_uv=False)
-            full = len(values) == len(self._free) and values[0] > 0
-            margin = float(values[-1] / values[0]) if full else 0.0
-        return Pose(angles, self._gap(self._residuals(angles)), margin)
+            # Carry on the way it was going, which keeps the same arrangement where two of them cross.
+            guess = angles if before is None else {n: 2 * angles[n] - before[n] for n in angles}
+            found = self._close(here, guess)
+            passed = passed or self._locks_between(angles, found)
+            before, angles = angles, found
+            self._within_limits(angles, here)
+        margin = self._margin(angles)
+        return Pose(angles, self._gap(self._residuals(angles)), margin, passed)
+
+    def _margin(self, angles: dict) -> float:
+        if not self._free:
+            return 1.0
+        values = np.linalg.svd(self._jacobian(angles), compute_uv=False)
+        full = len(values) == len(self._free) and values[0] > 0
+        return float(values[-1] / values[0]) if full else 0.0
+
+    def _locks_between(self, here: dict, there: dict) -> bool:
+        """Whether a lock-up lies between two nearby positions: the Jacobian turns over, or nearly vanishes."""
+        if not self._free:
+            return False
+        u, values, vt = np.linalg.svd(self._jacobian(here), full_matrices=False)
+        if len(values) < len(self._free) or values[-1] <= FREE * values[0]:
+            return True
+        turned = np.linalg.det(u.T @ self._jacobian(there) @ vt.T)
+        return bool(turned <= 0) or self._margin(there) < FREE
+
+    def _within_limits(self, angles: dict, driven: dict) -> None:
+        turned = {j.name: (angles[j.name], j.limits) for j in self.joints}
+        for c in self.closures:
+            axis = np.asarray(c.axis, float) / np.linalg.norm(c.axis)
+            r = self._matrix(c.link_a, angles)[:3, :3].T @ self._matrix(c.link_b, angles)[:3, :3]
+            sine = axis @ [r[2, 1] - r[1, 2], r[0, 2] - r[2, 0], r[1, 0] - r[0, 1]] / 2
+            turned[c.name] = math.degrees(math.atan2(sine, (np.trace(r) - 1) / 2)), c.limits
+        for name, (angle, (low, high)) in turned.items():
+            if not low - 1e-6 <= angle <= high + 1e-6:
+                raise OutOfLimits(f"{name} would need {angle:.1f}°, outside its limits of {low:g} to {high:g}, "
+                                  f"at {_where(driven)}")
 
     def check(self, ranges: dict[str, tuple[float, float]]) -> Report:
         """Move each driven joint over its range, every combination, and report what goes wrong."""
         if set(ranges) != set(self.drivers):
             raise ValueError(f"give a range for each driven joint: {', '.join(self.drivers)}")
         grid = [np.linspace(*ranges[n], SAMPLES if len(self.drivers) < 3 else 5) for n in self.drivers]
-        poses, open_at = [], []
+        poses, open_at, past = [], [], []
         for values in itertools.product(*grid):
             driven = {n: float(v) for n, v in zip(self.drivers, values)}
             try:
                 poses.append((driven, self.solve(driven)))
+            except OutOfLimits as e:
+                past.append(str(e))
             except NoSolution as e:
                 open_at.append((driven, str(e)))
-        return run_checks(self.name, [ClosesCheck(open_at), LooseCheck(self), LockCheck(poses)])
+        return run_checks(self.name, [ClosesCheck(open_at), LimitsCheck(past), LooseCheck(self), LockCheck(poses),
+                                      BranchCheck(poses)])
 
 
 def _where(driven: dict) -> str:
@@ -211,3 +258,32 @@ class LockCheck:
         return [Diagnostic("L002", Verdict.PASS, f"near lock-up at {_where(driven)}: forces rise sharply and it may "
                            "flip to its other arrangement", Severity.WARNING, value=pose.margin, limit=NEAR_LOCK,
                            method=self.method, source="closures", fix="keep the motor's range away from this position")]
+
+
+class LimitsCheck:
+    name, method = "limits", "sampled"
+
+    def __init__(self, past):
+        self.past = past
+
+    def run(self):
+        if not self.past:
+            return []
+        return [Diagnostic("L005", Verdict.FAIL, self.past[0], method=self.method, source="joints",
+                           fix="narrow the motor's range, or widen the limits if the joint really can turn that far")]
+
+
+class BranchCheck:
+    name, method = "arrangement", "sampled"
+
+    def __init__(self, poses):
+        self.poses = poses
+
+    def run(self):
+        past = [driven for driven, pose in self.poses if pose.past_lock_up]
+        if not past:
+            return []
+        return [Diagnostic("L004", Verdict.UNKNOWN, f"the way to {_where(past[0])} goes through a lock-up, past which "
+                           "it can go either way; what is shown assumes it keeps going as it was", method=self.method,
+                           source="closures", fix="keep the motor's range short of the lock-up, or hold the "
+                           "arrangement with a second loop or a stop")]
