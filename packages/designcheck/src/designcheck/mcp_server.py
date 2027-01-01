@@ -93,6 +93,26 @@ def check_clashes(parts: dict[str, str], joints: list[dict] | None = None, gap: 
     return report.to_report().to_dict()
 
 
+@server.tool()
+def check_access(parts: dict[str, str], screws: list[dict] | None = None, inserts: list[dict] | None = None,
+                 length: float = 50.0, clearance: float = 0.5) -> dict:
+    """Check that a hex key reaches each screw and each part can slide into place.
+
+    parts maps a name to a mesh file, each placed as assembled. A screw is {name, head: [x, y, z],
+    out: [x, y, z] towards your hand, size: "M3"}. An insert is {part, out: [x, y, z] the way it comes
+    out, travel, past: [names already there]}.
+    """
+    try:
+        from .access import Insert, Screw
+        from .access import check_access as check
+
+        report = check(_load(parts), [Screw(**s) for s in screws or []], [Insert(**i) for i in inserts or []],
+                       length, clearance)
+    except Exception as e:  # whatever stopped it, nothing was decided
+        return undecided("assembly", e, "correct the part, screw or insert named, then check again").to_dict()
+    return report.to_dict()
+
+
 def main() -> None:
     server.run()
 
