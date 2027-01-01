@@ -171,3 +171,73 @@ def test_clash_code_can_be_explained():
     from designcheck.design import EXPLAIN
 
     assert "clash" in EXPLAIN["D060"].lower() or "hit" in EXPLAIN["D060"].lower()
+
+
+# An arm resting on a pivot block: they touch by design, and a post on that block is in the arm's way.
+PIVOT = box((-8, 8), (-8, 8), (-4, 0))
+
+
+def test_touching_pair_is_still_checked_for_overlap():
+    base = trimesh.boolean.union([PIVOT, box((20, 45), (-10, -4), (-4, 0)), post(-10, 40, radius=2)])
+    report = check_clashes({"base": base, "arm": ARM.copy().apply_translation((-12, 0, 0))}, [SHOULDER],
+                           touching=[("arm", "base")])
+    [clash] = report.clashes
+    assert clash.joint == "shoulder" and clash.start < -10 < clash.end
+    assert report.methods[("arm", "base")] == "touching, sampled"
+
+
+def test_touching_pair_that_only_touches_is_clean():
+    report = check_clashes({"base": PIVOT, "arm": ARM.copy().apply_translation((-12, 0, 0))}, [SHOULDER],
+                           touching=[("arm", "base")])
+    assert report.ok
+
+
+def test_joint_play_tilts_tall_parts_too():
+    mast = box((-2, 2), (-2, 2), (0, 200))
+    shelf = box((3.5, 20), (-5, 5), (190, 200))  # 1.5 mm from the mast
+    yaw = RotatingJoint("yaw", "base", "mast", (0, 0, 1), (-90, 90), play=0.5, bearing_spacing=20)
+    parts = {"base": box((-5, 5), (-5, 5), (-5, -2)), "mast": mast, "shelf": shelf}
+    report = check_clashes(parts, [yaw], gap=1.0)
+    assert any({c.a, c.b} == {"mast", "shelf"} for c in report.clashes)
+
+
+def test_wobble_of_a_chain_uses_its_stretched_out_reach():
+    # Folded back at 0 degrees the forearm's tip is near the shoulder; stretched out it is 122 mm away.
+    shoulder = RotatingJoint("shoulder", "base", "arm", (0, 0, 1), (0, 0), play=0.5, bearing_spacing=20)
+    elbow = RotatingJoint("elbow", "arm", "forearm", (0, 0, 1), (0, 0), origin=(60, 0, 0))
+    parts = {"base": box((-5, 5), (-5, 5), (0, 4)), "arm": ARM,
+             "forearm": box((0, 58), (10, 14), (0, 4))}
+    report = check_clashes(parts, [shoulder, elbow], gap=2.0, touching=[("base", "arm"), ("arm", "forearm")])
+    # the parts are 5 mm apart: 2 mm gap + 0.5 x 122 / 20 = 3.05 mm of wobble
+    assert not report.ok
+
+
+def test_reversed_limits_are_rejected():
+    with pytest.raises(ValueError, match="limits"):
+        RotatingJoint("shoulder", "base", "arm", (0, 0, 1), (90, -90))
+
+
+def test_two_joints_with_one_name_are_rejected():
+    second = RotatingJoint("shoulder", "arm", "forearm", (0, 0, 1), (0, 10))
+    with pytest.raises(ValueError, match="name"):
+        check_clashes({"base": ARM, "arm": ARM, "forearm": ARM}, [SHOULDER, second])
+
+
+CLEAR_CHAIN = {"base": box((-5, 5), (-5, 5), (-20, -10)), "arm": ARM,
+               "forearm": box((62, 120), (-2, 2), (0, 4))}
+
+
+def test_a_clean_sampled_check_says_it_was_sampled():
+    report = check_clashes(CLEAR_CHAIN, [SHOULDER, ELBOW], touching=[("arm", "forearm")])
+    assert report.ok and "sampled" in str(report)
+
+
+def test_a_design_warns_when_a_pass_rests_on_samples():
+    from designcheck import Design
+
+    d = Design("chain")
+    d.moves("reach", lambda p: (CLEAR_CHAIN, [SHOULDER, ELBOW]), touching=[("arm", "forearm")])
+    result = d.check()
+    assert result.ok
+    [note] = result.diagnostics
+    assert note.code == "D061" and note.level == "warning"
