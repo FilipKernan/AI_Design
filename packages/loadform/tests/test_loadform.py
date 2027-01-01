@@ -107,3 +107,27 @@ def test_an_even_grid_gives_the_same_stiffness_as_an_odd_one_solved_directly():
                            loads=[Load(Region((16, 0, 0), (16, width, 2)), (0, 0, -float(width)))])
         return compliance(study, np.ones(study.shape)) / width
     assert beam(4) == pytest.approx(beam(5), rel=0.03)
+
+
+def test_two_files_of_the_same_name_keep_each_others_meshes(tmp_path):  # T1
+    out = tmp_path / "out"
+    text = ("from loadform.study import Load, Region, Study\n"
+            "s = Study('{name}', size=(8, 2, 4), cell=1.0, fixed=[Region((0, 0, 0), (0, 2, 4))],\n"
+            "          loads=[Load(Region((8, 0, 0), (8, 2, 1)), (0, 0, -1))], e_mpa=2000, filament='petg',\n"
+            "          fraction=0.8, iterations=30)\n")
+    for side in ("left", "right"):
+        (tmp_path / side).mkdir()
+        (tmp_path / side / "part.py").write_text(text.format(name=side))
+        assert main([str(tmp_path / side / "part.py"), "-o", str(out)]) == 0
+    assert (out / "left.stl").exists() and (out / "right.stl").exists()
+
+
+@pytest.mark.parametrize("change,says", [
+    ({"loads": [Load(TIP, (0, 0, -10)), Load(TIP, (0, 0, 10))]}, "cancel"),                  # T2
+    ({"fraction": 0.2, "keep_in": [Region((0, 0, 0), (32, 5, 20))]}, "fraction"),            # T3
+    ({"fixed": [Region((0, 0, 0), (0, 0, 0))]}, "spin"),                                     # T4
+    ({"fixed": [Region((0, 0, 0), (0, 5, 0))]}, "spin"),
+])
+def test_review_findings_on_input_are_refused(change, says):
+    with pytest.raises(ValueError, match=says):
+        cantilever(**change)
