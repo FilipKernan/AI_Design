@@ -240,3 +240,15 @@ def test_cli_reports_a_python_error_in_the_design_file_without_a_traceback(tmp_p
     r = run(f)
     assert r.returncode == 2
     assert "TypeError" in r.stderr and "Traceback" not in r.stderr
+
+
+def test_a_design_file_on_another_windows_drive_still_renders(monkeypatch):
+    def other_drive(*a, **k):
+        raise ValueError("path is on mount 'C:', start on mount 'D:'")
+
+    d = Design("x")
+    w = d.param("w", 5 * mm, min=1 * mm, max=9 * mm)
+    d.require(w >= 8 * mm, "wider")
+    result = d.check()
+    monkeypatch.setattr("os.path.relpath", other_drive)
+    assert "test_designcheck.py:" in str(result)
