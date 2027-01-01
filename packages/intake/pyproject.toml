@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "intake"
+version = "0.1.0"
+description = "What was read from a part's drawings, confirmed by you, turned into a checked design"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = ["pyyaml>=6", "cadcore", "designcheck"]
+
+[project.scripts]
+intake = "intake.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/intake"]

@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Python CAD stack for 3D-printed robots (working name)"
 requires-python = ">=3.13,<3.14"
 license = "Apache-2.0"
-dependencies = ["fits", "printcheck[cad,mcp]", "designcheck[print,clash,sketch]", "sketchsolve", "cadcore"]
+dependencies = ["fits", "printcheck[cad,mcp]", "designcheck[print,clash,sketch]", "sketchsolve", "cadcore", "intake"]
 
 [dependency-groups]
 dev = [
@@ -39,15 +39,16 @@ printcheck = { workspace = true }
 designcheck = { workspace = true }
 sketchsolve = { workspace = true }
 cadcore = { workspace = true }
+intake = { workspace = true }
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "packages/printcheck/tests", "packages/designcheck/tests", "packages/sketchsolve/tests", "packages/cadcore/tests"]
+testpaths = ["tests", "packages/printcheck/tests", "packages/designcheck/tests", "packages/sketchsolve/tests", "packages/cadcore/tests", "packages/intake/tests"]
 pythonpath = ["."]
 
 [tool.importlinter]
-root_packages = ["cadcore", "printcheck", "fits", "sketchsolve", "designcheck"]
+root_packages = ["cadcore", "printcheck", "fits", "sketchsolve", "designcheck", "intake"]
 
 [[tool.importlinter.contracts]]
-name = "designcheck may use the other packages; they stay independent; cadcore uses none of them"
+name = "intake may use designcheck; designcheck may use the other packages; they stay independent; cadcore uses none of them"
 type = "layers"
-layers = ["designcheck", "printcheck | fits | sketchsolve", "cadcore"]
+layers = ["intake", "designcheck", "printcheck | fits | sketchsolve", "cadcore"]
