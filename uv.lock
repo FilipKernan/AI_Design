@@ -535,6 +535,7 @@ dependencies = [
 [package.optional-dependencies]
 clash = [
     { name = "embreex" },
+    { name = "manifold3d" },
     { name = "numpy" },
     { name = "python-fcl" },
     { name = "scipy" },
@@ -550,6 +551,7 @@ print = [
 [package.metadata]
 requires-dist = [
     { name = "embreex", marker = "extra == 'clash'" },
+    { name = "manifold3d", marker = "extra == 'clash'", specifier = ">=3" },
     { name = "numpy", marker = "extra == 'clash'", specifier = ">=2" },
     { name = "printcheck", marker = "extra == 'print'", editable = "packages/printcheck" },
     { name = "pytest", marker = "extra == 'dev'" },

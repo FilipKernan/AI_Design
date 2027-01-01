@@ -58,7 +58,9 @@ d.moves("lift", lambda p: (parts_for(p), [shoulder]))      # or as part of a Des
 ```
 
 - Parts are build123d shapes or watertight meshes, placed where they sit with every joint at 0°.
-- Every pair is checked unless you list it in `touching=` or `sliding=`.
+- Every pair is checked. Pairs in `touching=` or `sliding=` may share a surface but not volume. They are checked
+  at steps of 0.5 mm of travel, so the report says `sampled`.
+- Put a joint's `origin` midway between its bearings: play tilts the part about that point.
 - **One joint between two parts:** the joint advances by `spare gap / reach`, so nothing hides between samples.
 - **Two or more:** 500 random poses plus the limit corners. This can miss a clash, and the report says `sampled`.
 - **Not yet:** closed loops, overlap depth, and naming the dimensions behind a clash.

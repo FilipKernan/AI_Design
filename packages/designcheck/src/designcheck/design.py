@@ -28,6 +28,7 @@ EXPLAIN = {
     "D042": "Building or measuring the geometry raised an exception.",
     "D050": "printcheck found a printing problem.",
     "D060": "Two parts hit each other, or come closer than the required gap, somewhere in their motion.",
+    "D061": "Some pairs could only be checked at samples, so passing them is not a guarantee.",
 }
 
 
@@ -366,7 +367,12 @@ def _run_moves(name, assembly, rest, span, p) -> list[Diagnostic]:
 
     (options,) = rest
     report = check_clashes(*assembly(p), **options)
-    return [Diagnostic("D060", "error", f"{name}: {c}", [span], data=asdict(c)) for c in report.clashes]
+    found = [Diagnostic("D060", "error", f"{name}: {c}", [span], data=asdict(c)) for c in report.clashes]
+    if report.sampled:
+        pairs = ", ".join(f"{a}/{b}" for a, b in report.sampled)
+        found.append(Diagnostic("D061", "warning", f"{name}: {pairs} checked at sampled poses only, "
+                                "so a clash could be missed", [span]))
+    return found
 
 
 def _exact(x: float):

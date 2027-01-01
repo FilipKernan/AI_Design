@@ -89,10 +89,12 @@ def test_fixed_parts_too_close_are_reported_without_angles():
 
 
 @pytest.mark.parametrize("mark", ["touching", "sliding"])
-def test_pairs_marked_as_in_contact_are_not_checked(mark):
-    report = check_clashes({"base": post(45, 50), "arm": ARM}, [SHOULDER], **{mark: [("base", "arm")]})
+def test_pairs_marked_as_in_contact_are_not_held_to_the_gap(mark):
+    parts = {"base": post(45, 61.8), "arm": ARM}  # the tip passes 1.3 mm from the post
+    assert not check_clashes(parts, [SHOULDER], gap=2.0).ok
+    report = check_clashes(parts, [SHOULDER], gap=2.0, **{mark: [("base", "arm")]})
     assert report.ok
-    assert report.methods[("arm", "base")] == mark
+    assert report.methods[("arm", "base")] == f"{mark}, sampled"
 
 
 def test_print_error_is_added_to_the_gap():
@@ -113,8 +115,8 @@ ELBOW = RotatingJoint("elbow", parent="arm", child="forearm", axis=(0, 0, 1), or
 
 
 def test_two_joints_between_parts_are_sampled_and_say_so():
-    parts = {"base": box((-5, 5), (-5, 5), (0, 4)), "arm": ARM.copy(),
-             "forearm": box((62, 120), (-2, 2), (0, 4))}
+    parts = {"base": box((-5, 5), (-5, 5), (0, 8)), "arm": ARM.copy(),
+             "forearm": box((62, 120), (-2, 2), (4, 8))}
     report = check_clashes(parts, [SHOULDER, ELBOW], touching=[("base", "arm"), ("arm", "forearm")])
     assert report.methods[("base", "forearm")] == "sampled"
     [clash] = report.clashes  # the forearm folds back onto the base
@@ -224,7 +226,7 @@ def test_two_joints_with_one_name_are_rejected():
 
 
 CLEAR_CHAIN = {"base": box((-5, 5), (-5, 5), (-20, -10)), "arm": ARM,
-               "forearm": box((62, 120), (-2, 2), (0, 4))}
+               "forearm": box((62, 120), (-2, 2), (4, 8))}
 
 
 def test_a_clean_sampled_check_says_it_was_sampled():
