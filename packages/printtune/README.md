@@ -52,6 +52,7 @@ Set `curved=True`. Everything is then sliced by [PancakeSlicer](https://github.c
 
 The lightest candidate is sliced flat and curved. Curved is used only if its top surface error is at least 20%
 lower, it takes no more than 5% more plastic, the head check ran and found no hit. You get `<name>.gcode`.
+PancakeSlicer lays no support with curved tops, so a part that needs support stays flat.
 
 **The head model is an estimate and not calibrated on your printer, and nothing here has been printed.**
 Check the G-code preview and stay with the print.
