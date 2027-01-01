@@ -1,6 +1,7 @@
 """printcheck speaks the shared report, and Python, the command line and MCP agree."""
 import asyncio
 import json
+import sys
 
 import pytest
 import trimesh
@@ -93,7 +94,8 @@ def test_a_measurement_that_breaks_is_unknown_not_a_crash(monkeypatch, measure):
     def broke(*a, **k):
         raise RuntimeError("no rays")
 
-    monkeypatch.setattr(f"printcheck.check.{measure}", broke)
+    # `printcheck.check` is also the function, so reach the module by name
+    monkeypatch.setattr(sys.modules["printcheck.check"], measure, broke)
     report = check(trimesh.creation.box(PARTS["pass"]), P1P, PLA)
     assert report.to_report().verdict == Verdict.UNKNOWN
     assert "no rays" in str(report) and json.loads(report.to_json())["verdict"] == "unknown"
