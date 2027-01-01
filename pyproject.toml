@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Python CAD stack for 3D-printed robots (working name)"
 requires-python = ">=3.13,<3.14"
 license = "Apache-2.0"
-dependencies = ["fits", "printcheck[cad,mcp]", "designcheck[print,clash,sketch]", "sketchsolve", "cadcore", "drawbrief", "robotexport", "linkage"]
+dependencies = ["fits", "printcheck[cad,mcp]", "designcheck[print,clash,sketch]", "sketchsolve", "cadcore", "drawbrief", "robotexport", "looplink"]
 
 [dependency-groups]
 dev = [
@@ -41,17 +41,17 @@ designcheck = { workspace = true }
 sketchsolve = { workspace = true }
 cadcore = { workspace = true }
 robotexport = { workspace = true }
-linkage = { workspace = true }
+looplink = { workspace = true }
 drawbrief = { workspace = true }
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "packages/printcheck/tests", "packages/designcheck/tests", "packages/sketchsolve/tests", "packages/cadcore/tests", "packages/drawbrief/tests", "packages/robotexport/tests", "packages/linkage/tests"]
+testpaths = ["tests", "packages/printcheck/tests", "packages/designcheck/tests", "packages/sketchsolve/tests", "packages/cadcore/tests", "packages/drawbrief/tests", "packages/robotexport/tests", "packages/looplink/tests"]
 pythonpath = ["."]
 
 [tool.importlinter]
-root_packages = ["cadcore", "printcheck", "fits", "sketchsolve", "designcheck", "drawbrief", "robotexport", "linkage"]
+root_packages = ["cadcore", "printcheck", "fits", "sketchsolve", "designcheck", "drawbrief", "robotexport", "looplink"]
 
 [[tool.importlinter.contracts]]
 name = "drawbrief may use designcheck; designcheck may use the other packages; they stay independent; cadcore uses none of them"
 type = "layers"
-layers = ["drawbrief", "designcheck", "printcheck | fits | sketchsolve | robotexport | linkage", "cadcore"]
+layers = ["drawbrief", "designcheck", "printcheck | fits | sketchsolve | robotexport | looplink", "cadcore"]

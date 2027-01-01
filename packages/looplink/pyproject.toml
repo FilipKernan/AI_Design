@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "linkage"
+name = "looplink"
 version = "0.1.0"
 description = "Mechanisms whose links form closed loops: where they move, where they jam, and when they can't close"
 readme = "README.md"
@@ -12,4 +12,4 @@ requires-python = ">=3.12"
 dependencies = ["numpy>=2", "scipy", "cadcore"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/linkage"]
+packages = ["src/looplink"]

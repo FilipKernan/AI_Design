@@ -9,7 +9,7 @@ members = [
     "designcheck",
     "drawbrief",
     "fits",
-    "linkage",
+    "looplink",
     "printcheck",
     "robotexport",
     "sketchsolve",
@@ -239,7 +239,7 @@ dependencies = [
     { name = "designcheck", extra = ["clash", "print", "sketch"] },
     { name = "drawbrief" },
     { name = "fits" },
-    { name = "linkage" },
+    { name = "looplink" },
     { name = "printcheck", extra = ["cad", "mcp"] },
     { name = "robotexport" },
     { name = "sketchsolve" },
@@ -272,7 +272,7 @@ requires-dist = [
     { name = "designcheck", extras = ["print", "clash", "sketch"], editable = "packages/designcheck" },
     { name = "drawbrief", editable = "packages/drawbrief" },
     { name = "fits", editable = "packages/fits" },
-    { name = "linkage", editable = "packages/linkage" },
+    { name = "looplink", editable = "packages/looplink" },
     { name = "printcheck", extras = ["cad", "mcp"], editable = "packages/printcheck" },
     { name = "robotexport", editable = "packages/robotexport" },
     { name = "sketchsolve", editable = "packages/sketchsolve" },
@@ -950,9 +950,9 @@ wheels = [
 ]
 
 [[package]]
-name = "linkage"
+name = "looplink"
 version = "0.1.0"
-source = { editable = "packages/linkage" }
+source = { editable = "packages/looplink" }
 dependencies = [
     { name = "cadcore" },
     { name = "numpy" },

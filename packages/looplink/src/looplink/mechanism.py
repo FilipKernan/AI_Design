@@ -1,0 +1,213 @@
+"""Closed loops of hinged links. Parts are drawn assembled, with every joint at 0. mm and degrees.
+
+A tree of joints places the links; each closure is a hinge that must stay together. Solving finds the
+undriven angles that close every loop, walking from the last position in small steps so the mechanism
+stays in the arrangement it was drawn in.
+"""
+from __future__ import annotations
+
+import itertools
+import math
+from dataclasses import dataclass
+
+import numpy as np
+from cadcore.joint import Closure, RotatingJoint
+from cadcore.report import Diagnostic, Report, Severity, Verdict, run_checks
+from scipy.optimize import least_squares
+
+TOLERANCE = 0.001  # mm a loop may be open
+STEP = 2.0         # degrees the motors move between solves
+ARM = 10.0         # mm along a closure's axis to its second point, which makes it a hinge
+FREE = 1e-6        # a singular value this small beside the largest means something can still move
+NEAR_LOCK = 0.05   # and below this the motors are losing control
+SAMPLES = 13       # positions along each driven joint's range
+
+
+class NoSolution(ValueError):
+    """The loops can't close here. There is no nearest guess."""
+
+
+@dataclass(frozen=True)
+class Pose:
+    angles: dict[str, float]  # every joint, degrees
+    gap: float                # mm, the widest a loop is open
+    margin: float             # smallest over largest singular value: 0 is locked up or loose
+
+
+@dataclass(frozen=True)
+class Linkage:
+    name: str
+    links: tuple[str, ...]
+    joints: tuple[RotatingJoint, ...]
+    closures: tuple[Closure, ...]
+    drivers: tuple[str, ...]  # the joints with motors
+
+    def __post_init__(self):
+        for field in ("links", "joints", "closures", "drivers"):
+            object.__setattr__(self, field, tuple(getattr(self, field)))
+        names = [j.name for j in self.joints]
+        if unknown := set(self.drivers) - set(names):
+            raise ValueError(f"no joint called {sorted(unknown)[0]!r} to drive")
+        children = [j.child for j in self.joints]
+        ends = [e for j in self.joints for e in (j.parent, j.child)]
+        ends += [e for c in self.closures for e in (c.link_a, c.link_b)]
+        if unknown := set(ends) - set(self.links):
+            raise ValueError(f"unknown link {sorted(unknown)[0]!r}")
+        if len(set(children)) != len(children) or len(set(names)) != len(names):
+            raise ValueError("each link hangs from one joint and each joint has its own name; "
+                             "give extra connections as closures")
+        for link in self.links:
+            self._chain(link)
+
+    def _chain(self, link: str) -> list[RotatingJoint]:
+        """The joints that move a link, from the fixed end outwards."""
+        above = {j.child: j for j in self.joints}
+        chain = []
+        while link in above:
+            if above[link] in chain:
+                raise ValueError(f"the joints go in a circle at {link!r}; make one of them a closure")
+            chain.append(above[link])
+            link = above[link].parent
+        return chain[::-1]
+
+    def _matrix(self, link: str, angles: dict) -> np.ndarray:
+        out = np.eye(4)
+        for j in self._chain(link):
+            out = out @ j.transform(angles.get(j.name, 0.0))
+        return out
+
+    def transform(self, link: str, pose: Pose) -> np.ndarray:
+        """4 x 4 matrix from where the link was drawn to where it is."""
+        return self._matrix(link, pose.angles)
+
+    def _residual(self, c: Closure, angles: dict) -> np.ndarray:
+        axis = np.asarray(c.axis, float) / np.linalg.norm(c.axis)
+        points = np.array([[*(np.asarray(c.origin, float) + side * ARM * axis), 1] for side in (-1, 1)])
+        return ((self._matrix(c.link_a, angles) - self._matrix(c.link_b, angles)) @ points.T)[:3].T.ravel()
+
+    def _residuals(self, angles: dict) -> np.ndarray:
+        return np.concatenate([self._residual(c, angles) for c in self.closures])
+
+    @staticmethod
+    def _gap(residual: np.ndarray) -> float:
+        return float(np.linalg.norm(residual.reshape(-1, 3), axis=1).max())
+
+    @property
+    def _free(self) -> list[str]:
+        return [j.name for j in self.joints if j.name not in self.drivers]
+
+    def _jacobian(self, angles: dict) -> np.ndarray:
+        """How the gaps change with each undriven joint, in mm per radian."""
+        h = 1e-6
+        columns = []
+        for name in self._free:
+            ahead, behind = ({**angles, name: angles.get(name, 0) + side * math.degrees(h)} for side in (1, -1))
+            columns.append((self._residuals(ahead) - self._residuals(behind)) / (2 * h))
+        return np.array(columns).T
+
+    def _close(self, driven: dict, start: dict) -> dict:
+        """The angles that close the loops near `start`, with the motors where `driven` says."""
+        free = self._free
+        angles = lambda x: {**driven, **dict(zip(free, x))}
+        if free:
+            found = least_squares(lambda x: self._residuals(angles(x)), [start.get(n, 0.0) for n in free],
+                                  xtol=1e-14, ftol=1e-14, gtol=1e-14)
+            out = angles(map(float, found.x))
+        else:
+            out = dict(driven)
+        gap = self._gap(self._residuals(out))
+        if gap > TOLERANCE:
+            where = ", ".join(f"{n} = {v:g}°" for n, v in driven.items())
+            raise NoSolution(f"the loops can't close at {where}; the nearest is {gap:.3f} mm apart")
+        return out
+
+    def solve(self, driven: dict, start: Pose | None = None) -> Pose:
+        """The position with each driven joint at its angle, reached in small steps from `start` or as drawn."""
+        if missing := set(self.drivers) - set(driven):
+            raise ValueError(f"give an angle for {', '.join(sorted(missing))}")
+        if extra := set(driven) - set(self.drivers):
+            raise ValueError(f"{', '.join(sorted(extra))}: only driven joints can be set")
+        for j in self.joints:
+            if j.name in driven and not j.limits[0] <= driven[j.name] <= j.limits[1]:
+                raise ValueError(f"{j.name} = {driven[j.name]} is outside its limits {j.limits}")
+        angles = dict(start.angles) if start else {j.name: 0.0 for j in self.joints}
+        came_from = {n: angles[n] for n in self.drivers}
+        steps = max(1, math.ceil(max((abs(driven[n] - came_from[n]) for n in self.drivers), default=0) / STEP))
+        for i in range(1, steps + 1):
+            here = {n: came_from[n] + (driven[n] - came_from[n]) * i / steps for n in self.drivers}
+            angles = self._close(here, angles)
+        margin = 1.0
+        if self._free:
+            values = np.linalg.svd(self._jacobian(angles), compute_uv=False)
+            full = len(values) == len(self._free) and values[0] > 0
+            margin = float(values[-1] / values[0]) if full else 0.0
+        return Pose(angles, self._gap(self._residuals(angles)), margin)
+
+    def check(self, ranges: dict[str, tuple[float, float]]) -> Report:
+        """Move each driven joint over its range, every combination, and report what goes wrong."""
+        if set(ranges) != set(self.drivers):
+            raise ValueError(f"give a range for each driven joint: {', '.join(self.drivers)}")
+        grid = [np.linspace(*ranges[n], SAMPLES if len(self.drivers) < 3 else 5) for n in self.drivers]
+        poses, open_at = [], []
+        for values in itertools.product(*grid):
+            driven = {n: float(v) for n, v in zip(self.drivers, values)}
+            try:
+                poses.append((driven, self.solve(driven)))
+            except NoSolution as e:
+                open_at.append((driven, str(e)))
+        return run_checks(self.name, [ClosesCheck(open_at), LooseCheck(self), LockCheck(poses)])
+
+
+def _where(driven: dict) -> str:
+    return ", ".join(f"{n} = {v:.1f}°" for n, v in driven.items())
+
+
+class ClosesCheck:
+    name, method = "closes", "sampled"
+
+    def __init__(self, open_at):
+        self.open_at = open_at
+
+    def run(self):
+        if not self.open_at:
+            return []
+        driven = self.open_at[0][0]
+        return [Diagnostic("L001", Verdict.FAIL, f"the loops can't close at {_where(driven)}, and at "
+                           f"{len(self.open_at)} sampled positions in all", method=self.method, source="closures",
+                           fix="narrow the motor's range or change the link lengths")]
+
+
+class LooseCheck:
+    name, method = "driven", "sampled"
+
+    def __init__(self, linkage: Linkage):
+        self.linkage = linkage
+
+    def run(self):
+        """As drawn, every undriven joint must be fixed by the motors."""
+        free = self.linkage._free
+        if not free:
+            return []
+        _, values, rows = np.linalg.svd(self.linkage._jacobian({}))
+        rank = int(sum(v > FREE * values[0] for v in values)) if values[0] > 0 else 0
+        if rank == len(free):
+            return []
+        loose = sorted({n for row in rows[rank:] for n, v in zip(free, row) if abs(v) > 0.1})
+        return [Diagnostic("L003", Verdict.FAIL, f"{', '.join(loose)} can move with every motor held still",
+                           method=self.method, source="joints", fix="add a motor or another connection")]
+
+
+class LockCheck:
+    name, method = "lock-up", "sampled"
+
+    def __init__(self, poses):
+        self.poses = poses
+
+    def run(self):
+        near = [(driven, pose) for driven, pose in self.poses if pose.margin < NEAR_LOCK]
+        if not near or all(pose.margin < FREE for _, pose in self.poses):  # always loose is LooseCheck's finding
+            return []
+        driven, pose = min(near, key=lambda item: item[1].margin)
+        return [Diagnostic("L002", Verdict.PASS, f"near lock-up at {_where(driven)}: forces rise sharply and it may "
+                           "flip to its other arrangement", Severity.WARNING, value=pose.margin, limit=NEAR_LOCK,
+                           method=self.method, source="closures", fix="keep the motor's range away from this position")]

@@ -1,0 +1,44 @@
+# looplink
+
+The spec calls this feature `linkage`. That name is taken on PyPI by another package, so this one is `looplink`.
+
+Mechanisms whose links form closed loops. This first part covers rigid links joined by hinges: one loop or
+several, flat or 3D, with one motor or more.
+
+## Install
+
+Python 3.12 or newer. From this folder: `pip install ../cadcore .` (`cadcore` isn't on PyPI, so install it by path).
+
+## Use
+
+```python
+from cadcore.joint import Closure, RotatingJoint
+from looplink.mechanism import Linkage
+
+lift = Linkage("lift", ["ground", "left", "coupler", "right"],
+               [RotatingJoint("a", "ground", "left", (0, 1, 0), (-90, 90)),
+                RotatingJoint("b", "left", "coupler", (0, 1, 0), (-180, 180), origin=(0, 0, 40)),
+                RotatingJoint("d", "ground", "right", (0, 1, 0), (-90, 90), origin=(80, 0, 0))],
+               [Closure("c", "coupler", "right", origin=(80, 0, 40), axis=(0, 1, 0))],
+               drivers=["a"])
+
+pose = lift.solve({"a": 30})          # every joint's angle; NoSolution if the loops can't close
+print(lift.check({"a": (-60, 60)}))   # can it close, is anything loose, where does it jam
+```
+
+- Links are drawn assembled, with every joint at 0.
+- A loop left open by more than 0.001 mm is an error, never a nearest guess.
+- Solving walks in 2° steps from the drawn position, so it stays in that arrangement.
+
+| Code | Means |
+| --- | --- |
+| `L001` | the loops can't close somewhere in the range |
+| `L002` | near lock-up (warning) |
+| `L003` | something can move with every motor held still |
+
+`check` samples 13 positions of each motor (5 with three or more), so it can miss a problem between them.
+
+## Not built yet
+
+Sliding joints, ball ends, gears and belts, fitting link lengths with Optuna, clash and play checks for loops,
+flexing joints, and MCP.

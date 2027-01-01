@@ -6,7 +6,7 @@ from cadcore.joint import Closure
 from cadcore.report import Verdict
 from mechanisms import Y, double_lift, five_bar, hinge, parallel_lift, short_rocker
 
-from linkage.mechanism import Linkage, NoSolution
+from looplink.mechanism import Linkage, NoSolution
 
 
 @pytest.mark.parametrize("make", [parallel_lift, double_lift])
@@ -63,7 +63,7 @@ def test_a_part_left_free_to_move_is_reported():
 @pytest.mark.parametrize("make,says", [
     (lambda: Linkage("x", parallel_lift().links, parallel_lift().joints, parallel_lift().closures, drivers=["zz"]), "zz"),
     (lambda: Linkage("x", parallel_lift().links, parallel_lift().joints,
-                     [Closure("c", "coupler", "right", (81, 0, 45), (1, 0, 0))], drivers=["a"]), "drawn"),
+                     [Closure("c", "coupler", "nowhere", (80, 0, 40), Y)], drivers=["a"]), "nowhere"),
 ])
 def test_a_mechanism_that_makes_no_sense_is_refused(make, says):
     with pytest.raises(ValueError, match=says):

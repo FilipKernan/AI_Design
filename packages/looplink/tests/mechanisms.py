@@ -1,7 +1,7 @@
 """Flat mechanisms in the XZ plane with known motion. Lengths are mm."""
 from cadcore.joint import Closure, RotatingJoint
 
-from linkage.mechanism import Linkage
+from looplink.mechanism import Linkage
 
 Y = (0, 1, 0)
 

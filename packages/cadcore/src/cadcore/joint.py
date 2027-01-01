@@ -53,3 +53,21 @@ class RotatingJoint:
     def extent(self, points) -> float:
         """Distance from the origin to the farthest of the points."""
         return float(np.linalg.norm(np.asarray(points, float) - self.origin, axis=1).max())
+
+
+@dataclass(frozen=True)
+class Closure:
+    """A hinge that closes a loop, which a tree of joints can't hold."""
+    name: str
+    link_a: str
+    link_b: str
+    origin: tuple[float, float, float]  # mm
+    axis: tuple[float, float, float]
+    limits: tuple[float, float] = (-180.0, 180.0)  # degrees
+
+    def __post_init__(self):
+        if not (isinstance(self.name, str) and self.name.isidentifier()):
+            raise ValueError(f"{self.name!r} can't be a name; use letters, digits and underscores")
+        numbers = (*self.origin, *self.axis, *self.limits)
+        if not all(map(math.isfinite, numbers)) or not np.linalg.norm(self.axis):
+            raise ValueError(f"closure {self.name!r} needs finite numbers and an axis with a direction")
