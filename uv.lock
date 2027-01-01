@@ -4,6 +4,7 @@ requires-python = "==3.13.*"
 
 [manifest]
 members = [
+    "cadcore",
     "cadstack",
     "designcheck",
     "fits",
@@ -189,6 +190,21 @@ wheels = [
 ]
 
 [[package]]
+name = "cadcore"
+version = "0.1.0"
+source = { editable = "packages/cadcore" }
+dependencies = [
+    { name = "numpy" },
+    { name = "pyyaml" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "numpy", specifier = ">=2" },
+    { name = "pyyaml", specifier = ">=6" },
+]
+
+[[package]]
 name = "cadquery-ocp-novtk"
 version = "8.0.1.2.0"
 source = { registry = "https://pypi.org/simple" }
@@ -216,6 +232,7 @@ name = "cadstack"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "cadcore" },
     { name = "designcheck", extra = ["clash", "print", "sketch"] },
     { name = "fits" },
     { name = "printcheck", extra = ["cad", "mcp"] },
@@ -243,6 +260,7 @@ full = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cadcore", editable = "packages/cadcore" },
     { name = "designcheck", extras = ["print", "clash", "sketch"], editable = "packages/designcheck" },
     { name = "fits", editable = "packages/fits" },
     { name = "printcheck", extras = ["cad", "mcp"], editable = "packages/printcheck" },

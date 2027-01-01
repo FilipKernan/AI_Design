@@ -1,0 +1,15 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cadcore"
+version = "0.1.0"
+description = "What the CAD stack packages share: reports, joints, units and printer profiles"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = ["numpy>=2", "pyyaml>=6"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cadcore"]
