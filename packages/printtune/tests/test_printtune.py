@@ -60,7 +60,7 @@ class FakeSlicer:
         self.calls.append(settings)
         if settings.pattern in self.broken:
             raise RuntimeError("PrusaSlicer failed: no")
-        grams = settings.walls + settings.density / 20 + (0 if settings.pattern == "gyroid" else 0.5)
+        grams = (settings.walls + settings.density / 20 + (0 if settings.pattern == "gyroid" else 0.5)) * mesh.volume / 6000
         support = 0 if mesh.extents[2] <= 10.01 else 3
         mm = (grams + support) * 1000 / MM3_PER_MM
         return (f"M83\n;TYPE:Internal infill\nG1 X1 E{mm:.6f}\n; filament_diameter = 1.75\n"

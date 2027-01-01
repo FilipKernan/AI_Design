@@ -1,0 +1,215 @@
+"""Try ways to make and print a part, slice each, and keep the one that uses the least material.
+
+There is no strength model yet, so the ranges you give are the strength limits: nothing below them is tried.
+printcheck drops candidates that can't be printed before anything is sliced.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+import optuna
+import trimesh
+from cadcore.profiles import load_filament, load_printer
+from cadcore.report import Diagnostic, Report, Severity, Verdict, run_checks
+from printcheck.check import check
+from printcheck.geometry import bed_placement, orientations, to_mesh
+
+from .gcode import Use, read
+from .slicer import PATTERNS, Settings, Slicer
+
+AXES = {"x": 0, "y": 1, "z": 2}
+UPRIGHT = 0.5     # a load axis with more of it than this pointing up pulls layers apart (within 60° of vertical)
+WAYS = 8          # ways up considered for one shape
+DENSITY_STEP = 5
+AGREE = 0.02      # the G-code must add up to the slicer's own total this closely
+
+
+@dataclass(frozen=True)
+class Tune:
+    name: str
+    mesh: object = None                   # a fixed shape (mesh, build123d shape or file path), or:
+    printer: str = "bambu_p1p"
+    filament: str = "petg"
+    part: object = None                   # a function of the parameters that returns the shape
+    params: dict | None = None            # name: (low, high) for `part`
+    accept: object = None                 # accept(mesh, params) -> bool, your own requirements
+    densities: tuple[int, int] = (15, 40)
+    walls: tuple[int, int] = (2, 4)
+    patterns: tuple[str, ...] = PATTERNS
+    load_axis: str | None = None          # the part's own axis along which the main load pulls
+    trials: int = 60
+
+    def __post_init__(self):
+        if not (isinstance(self.name, str) and self.name.isidentifier()):
+            raise ValueError(f"{self.name!r} can't be a name; use letters, digits and underscores")
+        load_printer(self.printer), load_filament(self.filament)
+        object.__setattr__(self, "patterns", tuple(self.patterns))
+        low, high = self.densities
+        if not 0 < low <= high < 100:
+            raise ValueError(f"densities are {self.densities}; give a low and a high percentage between 0 and 100")
+        low, high = self.walls
+        if not 1 <= low <= high:
+            raise ValueError(f"walls are {self.walls}; give at least 1, low then high")
+        if not self.patterns:
+            raise ValueError("patterns is empty")
+        if unknown := set(self.patterns) - set(PATTERNS):
+            raise ValueError(f"unknown pattern {sorted(unknown)[0]!r}; choose from {', '.join(PATTERNS)}")
+        if self.trials < 1:
+            raise ValueError("trials must be at least 1")
+        if self.load_axis not in (None, *AXES):
+            raise ValueError(f"load_axis is {self.load_axis!r}; give x, y, z or None")
+        if (self.mesh is None) == (self.part is None):
+            raise ValueError("give either a mesh or a part function")
+        for name, (a, b) in (self.params or {}).items():
+            if not (math.isfinite(a) and math.isfinite(b) and a <= b):
+                raise ValueError(f"parameter {name}: give a low then a high, not ({a}, {b})")
+
+
+@dataclass(frozen=True)
+class Candidate:
+    settings: Settings
+    params: dict
+    matrix: np.ndarray          # from the part as drawn to how it is printed
+    mesh: trimesh.Trimesh       # as printed, on the bed
+    grams: float                # with support
+    use: Use
+
+
+@dataclass(frozen=True)
+class Result:
+    report: Report
+    best: Candidate | None  # only when the report passes or is unknown for a reason that leaves a candidate
+    sliced: int = 0         # how many candidates the slicer was run on
+
+
+class _Search:
+    def __init__(self, study: Tune, slicer: Slicer):
+        self.study, self.slicer = study, slicer
+        self.printer, self.filament = load_printer(study.printer), load_filament(study.filament)
+        self.shapes: dict = {}
+        self.sliced: dict = {}
+        self.failures: list[str] = []
+        self.found: list[Candidate] = []
+
+    def ways_up(self, params: dict) -> list:
+        """(mesh on the bed, matrix) for each way up worth slicing: it fits, holds the load, and can be printed."""
+        key = tuple(sorted(params.items()))
+        if key not in self.shapes:
+            s, p, f = self.study, self.printer, self.filament
+            mesh = to_mesh(s.mesh if s.part is None else s.part(**params))
+            out = []
+            if s.accept is None or s.accept(mesh, params):
+                for way in orientations(mesh, p.build_volume, p.excluded_areas, f.max_overhang_angle, 0.2,
+                                        f.max_bridge, limit=WAYS):
+                    if s.load_axis and abs(way.matrix[2, AXES[s.load_axis]]) > UPRIGHT:
+                        continue
+                    turned = mesh.copy()
+                    turned.apply_transform(way.matrix)
+                    turned.apply_translation((0, 0, -turned.bounds[0, 2]))
+                    if not bed_placement(turned, p.build_volume, p.excluded_areas)[0]:
+                        continue
+                    if check(turned, p, f, orient=False).to_report().verdict != Verdict.FAIL:
+                        out.append((turned, way.matrix))
+            self.shapes[key] = out[:WAYS]
+        return self.shapes[key]
+
+    def score(self, params: dict, way: int, settings: Settings) -> float:
+        ways = self.ways_up(params)
+        if not ways:
+            raise optuna.TrialPruned()
+        way %= len(ways)
+        key = (tuple(sorted(params.items())), way, settings)
+        if key not in self.sliced:
+            mesh, matrix = ways[way]
+            try:
+                use = read(self.slicer.slice(mesh, settings))
+                self.sliced[key] = Candidate(settings, params, matrix, mesh, use.claimed * self.filament.density, use)
+                self.found.append(self.sliced[key])
+            except (RuntimeError, ValueError) as e:
+                self.failures.append(str(e))
+                self.sliced[key] = None
+        if self.sliced[key] is None:
+            raise optuna.TrialPruned()
+        return self.sliced[key].grams
+
+    def trial(self, t: optuna.Trial) -> float:
+        s = self.study
+        params = {n: t.suggest_float(n, a, b) for n, (a, b) in (s.params or {}).items()}
+        settings = Settings(t.suggest_categorical("pattern", list(s.patterns)),
+                            t.suggest_int("density", *s.densities, step=self._step()), t.suggest_int("walls", *s.walls))
+        return self.score(params, t.suggest_int("way", 0, WAYS - 1), settings)
+
+    def _step(self) -> int:
+        low, high = self.study.densities
+        return DENSITY_STEP if (high - low) % DENSITY_STEP == 0 else 1
+
+    def run(self) -> None:
+        s = self.study
+        optuna.logging.set_verbosity(optuna.logging.WARNING)
+        study = optuna.create_study(sampler=optuna.samplers.TPESampler(seed=0))
+        # Start from the leanest settings of each pattern each way up, so the obvious answers are never missed.
+        ways = 1 if s.params else len(self.ways_up({}))  # a shape that changes needs the trials for its shape
+        leanest = [{"pattern": p, "density": s.densities[0], "walls": s.walls[0], "way": w}
+                   for w in range(ways) for p in s.patterns]
+        for start in leanest[:s.trials]:
+            study.enqueue_trial(start)
+        study.optimize(self.trial, n_trials=s.trials)
+
+
+class _Check:
+    name, method = "", "measured"
+
+    def __init__(self, search: _Search, best: Candidate | None):
+        self.search, self.best = search, best
+
+    def found(self, code, verdict, message, fix, severity=Severity.ERROR, **values) -> Diagnostic:
+        return Diagnostic(code, verdict, message, severity, method=self.method, source=self.search.study.name,
+                          fix=fix, **values)
+
+
+class AcceptableCheck(_Check):
+    name = "something to print"
+
+    def run(self):
+        if self.best or self.search.failures:
+            return []
+        return [self.found("M001", Verdict.FAIL, "no shape and way up in the ranges passes your requirements, "
+                           "printcheck, the bed and the load direction", "widen the ranges or ease the requirement")]
+
+
+class TotalsCheck(_Check):
+    name = "plastic adds up"
+
+    def run(self):
+        if not self.best:
+            return []
+        use = self.best.use
+        off = abs(use.total - use.claimed) / use.claimed if use.claimed else 1.0
+        if off <= AGREE:
+            return []
+        return [self.found("M002", Verdict.UNKNOWN, f"the G-code adds up to {use.total:.2f} cm3 but the slicer says "
+                           f"{use.claimed:.2f}", "check the slicer version and its settings file", value=round(off, 3),
+                           limit=AGREE)]
+
+
+class SlicedCheck(_Check):
+    name = "slicer"
+
+    def run(self):
+        if not (failures := self.search.failures):
+            return []
+        message = f"the slicer failed on {len(failures)} candidates: {failures[0]}"
+        if self.best:
+            return [self.found("M003", Verdict.PASS, message, "the others were scored; check those settings",
+                               Severity.WARNING)]
+        return [self.found("M003", Verdict.UNKNOWN, message, "install PrusaSlicer, or correct its settings file")]
+
+
+def tune(study: Tune, slicer: Slicer) -> Result:
+    search = _Search(study, slicer)
+    search.run()
+    best = min(search.found, key=lambda c: (c.grams, c.settings.walls, c.settings.density), default=None)
+    checks = [AcceptableCheck(search, best), TotalsCheck(search, best), SlicedCheck(search, best)]
+    return Result(run_checks(study.name, checks), best, len(search.found))
