@@ -86,7 +86,7 @@ def test_misread_caliper_and_empty_sheet_are_refused(tmp_path):
 def test_command_line_reports_errors_as_json(tmp_path, capsys):
     assert main(["size", "22", "--fit", "press", "--printer", "p1p", "--calibration", str(tmp_path)]) == 0
     assert '"calibrated": false' in capsys.readouterr().out
-    assert main(["learn", str(tmp_path / "missing.csv")]) == 1
+    assert main(["learn", str(tmp_path / "missing.csv")]) == 2  # couldn't run, which is not a refused fit
     assert "error" in capsys.readouterr().err
 
 
@@ -105,3 +105,12 @@ def test_one_print_of_three_offsets_is_not_three_repeats(tmp_path):
 def test_a_sheet_saved_by_excel_with_a_bom_is_read(tmp_path):
     sheet = _raw_sheet(tmp_path / "s.csv", [(3.0, r, 2.9) for r in (1, 2, 3)], encoding="utf-8-sig")
     assert learn([sheet], tmp_path)
+
+
+def test_command_line_exit_codes_tell_a_refusal_from_bad_input(tmp_path, capsys):
+    (tmp_path / "p1p_petg.yaml").write_text("printer: p1p\nfilament: petg\nfeatures: []\n")
+    size = ["size", "22", "--printer", "p1p", "--calibration", str(tmp_path), "--fit"]
+    assert main([*size, "press"]) == 1
+    assert '"verdict": "fail"' in capsys.readouterr().err
+    assert main(["learn", str(tmp_path / "missing.csv")]) == 2
+    assert '"verdict": "unknown"' in capsys.readouterr().err
