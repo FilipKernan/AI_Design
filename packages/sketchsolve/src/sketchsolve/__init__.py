@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import math
+import statistics
 from dataclasses import dataclass, field
 
 from planegcs import Sketch as _Gcs
@@ -27,16 +28,27 @@ class SketchResult:
     points: dict[str, tuple[float, float]]
     radii: dict[str, float]
     problem: str = ""             # solved, but not into a usable shape
+    unsolved: bool = False        # the solver found no answer and can't say why
+    values: dict = field(default_factory=dict)  # the dimension of each constraint in this result
     _sketch: "Sketch" = field(repr=False, default=None)
 
     @property
     def ok(self) -> bool:
-        return not self.conflicts and self.dof == 0 and not self.problem
+        return self.verdict == "pass"
+
+    @property
+    def verdict(self) -> str:
+        """pass, fail or unknown."""
+        if self.unsolved:
+            return "unknown"
+        return "fail" if self.conflicts or self.dof or self.problem else "pass"
 
     def __str__(self) -> str:
         lines = []
         if self.conflicts:
             lines.append("these constraints can't all hold: " + ", ".join(self.conflicts))
+        elif self.unsolved:
+            lines.append("couldn't solve: the dimensions may be impossible together, or too far from the rough sketch")
         elif self.dof:
             lines.append(f"{', '.join(self.loose)} can still move; {self.dof} more "
                          f"{'dimension is' if self.dof == 1 else 'dimensions are'} needed")
@@ -60,9 +72,8 @@ class Sketch:
         self._circles: dict[str, tuple[str, float]] = {}   # centre, rough radius
         self._arcs: dict[str, tuple[str, str, str]] = {}   # centre, start, end; anticlockwise
         self._constraints: list[tuple[str, str, tuple, object]] = []  # name, kind, entities, value
-        self._outline: list[str] = []
+        self._outline: list[str] | str = []
         self._holes: list[str | list[str]] = []
-        self._last = None  # (values, solved result) of the last good solve
 
     # Geometry
     def point(self, name: str, x: float, y: float, fixed: bool = False) -> None:
@@ -94,7 +105,7 @@ class Sketch:
             else:
                 for edge in loop:
                     self._need(self._lines if edge in self._lines else self._arcs, edge)
-        self._outline, self._holes = list(edges), list(holes)
+        self._outline, self._holes = edges if isinstance(edges, str) else list(edges), list(holes)
 
     # Constraints
     def horizontal(self, line: str, name: str | None = None) -> None:
@@ -177,7 +188,6 @@ class Sketch:
     def _new(self, name: str) -> None:
         if any(name in t for t in (self._points, self._lines, self._circles, self._arcs)):
             raise ValueError(f"{name!r} is already defined")
-        self._last = None
 
     def _need(self, table: dict, *names: str) -> None:
         for n in names:
@@ -189,31 +199,79 @@ class Sketch:
         if any(c[0] == name for c in self._constraints):
             raise ValueError(f"constraint {name!r} is already defined")
         self._constraints.append((name, kind, entities, value))
-        self._last = None
 
     # Solving
-    def solve(self, **params: float) -> SketchResult:
+    def solve(self, *, start: SketchResult | None = None, **params: float) -> SketchResult:
+        """start is an earlier result to begin from. Nothing is remembered between calls."""
+        values = self._values(params)
+        begin = (start.values, start) if start else (self._drawn(values), None)
+        result = self._attempt(values, start)
+        if result.unsolved:
+            walked = (self._walk(values, *begin, steps) for steps in STEPS)
+            result = next((r for r in walked if not r.unsolved), result)
+        if result.unsolved:
+            # Only a clash that shows before any solving is certain; the rest is unknown.
+            gcs, _, tags = self._build(values)
+            clash = {tags[t] for t in gcs.diagnose().conflicting if t in tags}
+            if clash:
+                result.conflicts = [c[0] for c in self._constraints if c[0] in clash]
+                result.unsolved = False
+        return result
+
+    def _values(self, params: dict) -> dict:
         values = {}
-        for name, _, _, value in self._constraints:
+        for name, kind, _, value in self._constraints:
             if isinstance(value, str):
                 if value not in params:
                     raise ValueError(f"no value given for parameter {value!r}")
                 value = params[value]
+            if value is not None:
+                if not math.isfinite(value):
+                    raise ValueError(f"{name}: {value} is not a finite number")
+                if kind in ("distance", "radius", "line_distance") and value <= 0:
+                    raise ValueError(f"{name}: a {kind.replace('_', ' ')} must be more than 0, not {value:g}")
             values[name] = value
-        result = self._attempt(values, self._last and self._last[1])
-        if not result.ok and not result.dof and self._last:
-            result = next((r for n in STEPS if (r := self._walk(values, n)).ok), result)
-        if result.ok:
-            self._last = values, result
-        return result
+        return values
 
-    def _walk(self, target: dict, steps: int) -> SketchResult:
+    def _drawn(self, values: dict) -> dict:
+        """The dimensions to start walking from: each parameter as the rough sketch has it.
+
+        A parameter used twice takes the average, so the starting set can't contradict itself.
+        """
+        at = {n: (x, y) for n, (x, y, _) in self._points.items()}
+        out = {}
+        for name, kind, on, _ in self._constraints:
+            if kind == "distance":
+                out[name] = math.dist(at[on[0]], at[on[1]])
+            elif kind.startswith("offset"):
+                axis = 0 if kind.endswith("x") else 1
+                out[name] = at[on[1]][axis] - at[on[0]][axis]
+            elif kind == "line_distance":
+                (px, py), (ax, ay), (bx, by) = (at[p] for p in (on[0], *self._lines[on[1]]))
+                out[name] = abs((bx - ax) * (py - ay) - (by - ay) * (px - ax)) / math.dist((ax, ay), (bx, by))
+            elif kind == "radius":
+                if on[0] in self._circles:
+                    out[name] = self._circles[on[0]][1]
+                else:
+                    center, begin, _ = self._arcs[on[0]]
+                    out[name] = math.dist(at[center], at[begin])
+            elif kind == "angle":
+                (ax, ay), (bx, by), (cx, cy), (dx, dy) = (at[p] for n in on for p in self._lines[n])
+                out[name] = math.degrees(math.atan2(dy - cy, dx - cx) - math.atan2(by - ay, bx - ax))
+        param = {c[0]: c[3] for c in self._constraints if isinstance(c[3], str)}
+        mean = {p: statistics.fmean(out[n] for n, q in param.items() if q == p) for p in set(param.values())}
+        return {n: mean[param[n]] if n in param else v for n, v in values.items()}
+
+    def _walk(self, target: dict, begin: dict, shape: SketchResult | None, steps: int) -> SketchResult:
         """Move the dimensions a little at a time, each solve starting from the one before."""
-        start, shape = self._last
-        for i in range(1, steps + 1):
-            values = {n: v if v is None else start[n] + (v - start[n]) * i / steps for n, v in target.items()}
+        for i in range(steps + 1):
+            values = {n: v if v is None else begin[n] + (v - begin[n]) * i / steps for n, v in target.items()}
+            for n, kind, *_ in self._constraints:
+                if kind == "angle":  # take the short way round
+                    turn = (target[n] - begin[n] + 180) % 360 - 180
+                    values[n] = begin[n] + turn * i / steps
             shape = self._attempt(values, shape)
-            if not shape.ok:
+            if shape.unsolved:
                 break
         return shape
 
@@ -222,25 +280,29 @@ class Sketch:
         gcs, ids, tags = self._build(values, start)
         gcs.solve()
         diagnosis = gcs.diagnose()
-        conflicts = {tags[t] for t in diagnosis.conflicting if t in tags}
-        conflicts |= {name for tag, name in tags.items() if abs(gcs.constraint_error(tag)) > RESIDUAL}
-        loose = [] if conflicts or not diagnosis.dof else self._loose(values, start, diagnosis.dof)
+        unsolved = any(abs(gcs.constraint_error(tag)) > RESIDUAL for tag in tags)
+        loose = [] if unsolved or not diagnosis.dof else self._loose(values, start, diagnosis.dof)
         radii = {n: gcs.get_circle(ids[n]).radius for n in self._circles}
         radii |= {n: gcs.get_arc(ids[n]).radius for n in self._arcs}
-        result = SketchResult(diagnosis.dof, loose, [c[0] for c in self._constraints if c[0] in conflicts],
-                              {n: gcs.get_point(ids[n]) for n in self._points}, radii, _sketch=self)
+        result = SketchResult(max(0, diagnosis.dof), loose, [], {n: gcs.get_point(ids[n]) for n in self._points},
+                              radii, unsolved=unsolved, values=values, _sketch=self)
         if result.ok and self._outline:
             result.problem = self._check_shape(result)
         return result
 
     def _check_shape(self, result: SketchResult) -> str:
-        from .build import face, turns
+        from .build import face, is_open, turns
 
         drawn = {n: (x, y) for n, (x, y, _) in self._points.items()}
+        if is_open(self, result.points):
+            return "the outline is open: every corner needs exactly two edges"
         if turns(self, result.points) != turns(self, drawn):
             return "the sketch flipped: the outline now runs the other way round from the rough sketch"
         try:
-            valid = face(self, result).is_valid
+            shape = face(self, result)
+            if shape.area < 1e-3 * shape.outer_wire().length:
+                return "the outline encloses no area"
+            valid = shape.is_valid
         except Exception:  # OpenCascade raises several unrelated types for a shape it can't build
             valid = False
         return "" if valid else "the outline or a hole crosses itself or another, or a hole is outside"

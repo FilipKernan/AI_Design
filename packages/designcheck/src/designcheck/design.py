@@ -32,6 +32,7 @@ EXPLAIN = {
     "D070": "Sketch constraints clash, so no shape satisfies them all.",
     "D071": "The sketch can still move: it needs more dimensions or constraints.",
     "D072": "The sketch solves, but flipped or with an outline that crosses itself.",
+    "D073": "The sketch solver found no answer, so this is unknown. Treat it as not passed.",
 }
 
 
@@ -387,7 +388,8 @@ def _run_sketch(name, sketch, rest, span, p) -> list[Diagnostic]:
     result = sketch.solve(**(params(p) if params else {}))
     if result.ok:
         return []
-    code = "D070" if result.conflicts else "D071" if result.dof else "D072"
+    code = ("D073" if result.verdict == "unknown" else
+            "D070" if result.conflicts else "D071" if result.dof else "D072")
     return [Diagnostic(code, "error", f"{name}: {result}", [span],
                        data={"conflicts": result.conflicts, "loose": result.loose, "dof": result.dof})]
 

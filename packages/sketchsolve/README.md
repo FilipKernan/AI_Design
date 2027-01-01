@@ -26,10 +26,13 @@ face = s.solve(width=40, height=20).face()
 - **Geometry:** points, lines, circles, and arcs running anticlockwise.
 - **Constraints:** `horizontal`, `vertical`, `parallel`, `perpendicular`, `angle`, `tangent`, `equal`, `radius`,
   `distance`, `offset`, `line_distance`, `coincident`, `point_on`, `symmetric`.
-- **Never a guess:** clashing constraints are named, and loose points are listed. `face()` refuses both.
-- **No flips:** a solve starts from the last good shape. If one jump fails, it walks there in steps.
-  An answer that is mirrored, or whose outline or holes cross, is refused.
-- **In a design:** `d.sketch("plate", s, lambda p: {"width": p.width})` reports D070 to D072.
-- **Big first jumps:** solve a size close to your rough sketch first, then change it.
+- **Verdicts:** `pass`, `fail` or `unknown`. Clashing constraints are named and loose points are listed. If the
+  solver just finds no answer, that is `unknown`, not a conflict. `face()` refuses anything but a pass.
+- **Nothing kept between calls:** pass `start=earlier_result` to begin from a previous shape. If one jump fails, it
+  walks there in steps from that shape, or from the rough sketch.
+- **Refused:** open outlines, outlines with no area, crossing or outside holes, and an outline that winds the opposite
+  way from the rough sketch. Other mirrored answers are not detected.
+- **Round parts:** `s.profile("circle_name")`.
+- **In a design:** `d.sketch("plate", s, lambda p: {"width": p.width})` reports D070 to D073.
 
 Not yet: ellipses and splines.

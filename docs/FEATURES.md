@@ -37,6 +37,18 @@ Status: **Review** = code exists and is in a pull request. **Partial** = some of
 | Stress analysis (Gmsh + CalculiX), MuJoCo robustness tests | To do |
 | Before public release: contribution guide, package names, Windows and macOS tests | Partial |
 
+## Design rules and review follow-ups
+
+| Item | Status |
+|------|--------|
+| Small `core` package (joint, units, report, profiles) with an import-linter check in CI | To do |
+| One report shape and exit codes 0, 1, 2 across `printcheck`, `designcheck`, `fits`, `sketchsolve` | To do |
+| One set of printer names and build volumes (`fits` and `printcheck` differ) | To do |
+| Engraved coupon labels fail `printcheck`'s wall check: needs a printed coupon to settle | To do |
+| A part floating above the rest is only a `printcheck` warning | To do |
+| `fits learn` replaces a calibration with only the sheets given | To do |
+| CI does not install PrusaSlicer, so the slicer tests are skipped there | To do |
+
 ## Later or on hold
 
 - McMaster-Carr part import (on hold)

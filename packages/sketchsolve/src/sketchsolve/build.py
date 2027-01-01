@@ -25,8 +25,20 @@ def _wire(sketch, result, loop):
     return Wire([_edge(sketch, result, name) for name in loop])
 
 
+def is_open(sketch, points) -> bool:
+    if isinstance(sketch._outline, str):
+        return False
+    ends = []
+    for name in sketch._outline:
+        edge = sketch._lines[name] if name in sketch._lines else sketch._arcs[name][1:]
+        ends += [points[p] for p in edge]
+    return any(sum(math.dist(p, q) < 1e-6 for q in ends) != 2 for p in ends)
+
+
 def turns(sketch, points) -> bool:
     """True if the outline runs anticlockwise, walking its edges in the order given."""
+    if isinstance(sketch._outline, str):
+        return True
     ends = []
     for name in sketch._outline:
         if name in sketch._lines:
