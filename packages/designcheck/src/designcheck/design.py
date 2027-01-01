@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import math
 import os
 from dataclasses import asdict, dataclass, field
 from fractions import Fraction
@@ -27,6 +28,7 @@ EXPLAIN = {
     "D042": "Building or measuring the geometry raised an exception.",
     "D050": "printcheck found a printing problem.",
     "D060": "Two parts hit each other, or come closer than the required gap, somewhere in their motion.",
+    "D061": "Some pairs could only be checked at samples, so passing them is not a guarantee.",
     "D070": "Sketch constraints clash, so no shape satisfies them all.",
     "D071": "The sketch can still move: it needs more dimensions or constraints.",
     "D072": "The sketch solves, but flipped or with an outline that crosses itself.",
@@ -212,7 +214,10 @@ class Design:
             grid = [round(p.low + i * p.step, 9) for i in range(min(count, 5000) + 1)]
             for v in sorted(grid, key=lambda v: abs(v - env[name])):
                 trial = {**env, name: v}
-                if not all(c.holds(e) for e in self._corners(trial) for c in need):
+                try:
+                    if not all(c.holds(e) for e in self._corners(trial) for c in need):
+                        continue
+                except ZeroDivisionError:
                     continue
                 if all(self._breaks(c, trial)[0] == z3.unsat for c in need):  # proven, not only sampled
                     fixes.append((abs(v - env[name]) / (p.high - p.low), name, v, p))
@@ -225,6 +230,20 @@ class Design:
         return out
 
     def check(self, *, geometry: bool = True, **changes) -> Result:
+        try:
+            return self._check(geometry, changes)
+        except ZeroDivisionError:
+            env, spans = self.values(**changes), []
+            for limit, _, span in [*self._requires, *self._claims]:
+                try:
+                    for e in (env, *self._corners(env)):
+                        limit.holds(e)
+                except ZeroDivisionError:
+                    spans.append(span)
+            return Result(self.name, [Diagnostic("D002", "error", "a formula divides by zero at these values or "
+                                                 "within their tolerances", spans)], [], [])
+
+    def _check(self, geometry: bool, changes: dict) -> Result:
         env = self.values(**changes)
         found: list[Diagnostic] = []
         proven: list[str] = []
@@ -259,7 +278,7 @@ class Design:
                                     ["relax one of them, or widen a parameter's range"]))
             return stop()
         if answer == z3.unknown:
-            found.append(Diagnostic("D031", "warning", "couldn't decide whether the requirements can all be met"))
+            found.append(Diagnostic("D031", "error", "couldn't decide whether the requirements can all be met"))
 
         # Pass 2: do the current values meet them, including tolerances?
         for p in self._params.values():
@@ -272,7 +291,7 @@ class Design:
             if answer == z3.unsat:
                 continue
             if answer == z3.unknown:
-                found.append(Diagnostic("D031", "warning", f"couldn't decide: {why}", [span]))
+                found.append(Diagnostic("D031", "error", f"couldn't decide: {why}", [span]))
                 continue
             exact = limit.holds(env)
             at = bad if exact else env
@@ -296,7 +315,7 @@ class Design:
             if answer == z3.unsat:
                 proven.append(why)
             elif answer == z3.unknown:
-                found.append(Diagnostic("D031", "warning", f"couldn't decide: {why}", [span]))
+                found.append(Diagnostic("D031", "error", f"couldn't decide: {why}", [span]))
             else:
                 bad = self._env(solver.model())
                 dims = claim.left.dims
@@ -323,6 +342,8 @@ class Design:
     def _run_measure(self, name, fn, rest, span, env, p) -> list[Diagnostic]:
         unit, limits, within = rest
         value = float(fn(p)) * unit.number()
+        if not math.isfinite(value):
+            raise ValueError(f"the measurement returned {value}, not a number that can be checked")
         out = []
         for kind, limit in limits.items():
             want = limit.number(env)
@@ -353,7 +374,12 @@ def _run_moves(name, assembly, rest, span, p) -> list[Diagnostic]:
 
     (options,) = rest
     report = check_clashes(*assembly(p), **options)
-    return [Diagnostic("D060", "error", f"{name}: {c}", [span], data=asdict(c)) for c in report.clashes]
+    found = [Diagnostic("D060", "error", f"{name}: {c}", [span], data=asdict(c)) for c in report.clashes]
+    if report.sampled:
+        pairs = ", ".join(f"{a}/{b}" for a, b in report.sampled)
+        found.append(Diagnostic("D061", "warning", f"{name}: {pairs} checked at sampled poses only, "
+                                "so a clash could be missed", [span]))
+    return found
 
 
 def _run_sketch(name, sketch, rest, span, p) -> list[Diagnostic]:

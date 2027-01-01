@@ -141,6 +141,9 @@ def build_coupons(cfg: CouponConfig, printer: str) -> dict[str, Compound]:
 def write_coupons(cfg: CouponConfig, printer: str, filament: str, out: str | Path, repeats: int = 3) -> list[Path]:
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
+    sheet = out / f"{printer}_{filament}_measurements.csv"
+    if sheet.exists():
+        raise FileExistsError(f"{sheet} already exists and may hold your measurements; move it first")
     layouts, written = build_coupons(cfg, printer), []
     for name, layout in layouts.items():
         for ext, export in (("stl", export_stl), ("step", export_step)):
@@ -149,9 +152,6 @@ def write_coupons(cfg: CouponConfig, printer: str, filament: str, out: str | Pat
             if not export(layout, str(path), **kwargs):
                 raise OSError(f"could not write {path}")
             written.append(path)
-    sheet = out / f"{printer}_{filament}_measurements.csv"
-    if sheet.exists():
-        raise FileExistsError(f"{sheet} already exists and may hold your measurements; move it first")
     with sheet.open("w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(COLUMNS)

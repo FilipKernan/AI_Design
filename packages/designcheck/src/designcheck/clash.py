@@ -3,6 +3,7 @@
 The joint advances by `spare gap / reach`, which is the furthest it can turn before any point could
 close the gap, so nothing hides between two samples. That holds for pairs with one joint between them.
 Pairs with more are checked at random poses, which can miss a clash, and the report says so.
+Pairs marked touching or sliding are checked for overlap at small steps, which is sampling too.
 """
 from __future__ import annotations
 
@@ -16,6 +17,8 @@ import trimesh
 TOLERANCE = 0.01  # mm; a spare gap below this counts as a clash, which also bounds the step from below
 FINE_STEP = 0.25  # degrees between samples inside a clash, to find where it ends
 SAMPLES = 500     # random poses for a pair with two or more joints between it
+CONTACT_STEP = 0.5  # mm the fastest point moves between samples of a pair that is meant to touch
+OVERLAP = 1e-3      # mm3 of shared volume above which touching parts count as overlapping
 
 
 @dataclass(frozen=True)
@@ -31,11 +34,17 @@ class RotatingJoint:
     bearing_spacing: float = 0.0  # distance between the two supports
 
     def __post_init__(self):
+        if self.limits[0] > self.limits[1]:
+            raise ValueError(f"joint {self.name!r} has limits {self.limits}; give the lower one first")
         if self.play and self.bearing_spacing <= 0:
             raise ValueError(f"joint {self.name!r} has play, so it needs a bearing_spacing")
 
     def wobble(self, reach: float) -> float:
         return self.play * reach / self.bearing_spacing if self.play else 0.0
+
+    def extent(self, points: np.ndarray) -> float:
+        """Distance from the joint's origin, which belongs midway between its bearings, to the farthest point."""
+        return float(np.linalg.norm(np.asarray(points, float) - self.origin, axis=1).max())
 
     def transform(self, angle: float) -> np.ndarray:
         return trimesh.transformations.rotation_matrix(math.radians(angle), self.axis, self.origin)
@@ -74,11 +83,19 @@ class ClashReport:
     methods: dict[tuple[str, str], str]  # how each pair, named in sorted order, was checked
 
     @property
+    def sampled(self) -> list[tuple[str, str]]:
+        """Pairs whose result rests on samples, so a clash between two of them could be missed."""
+        return [pair for pair, how in self.methods.items() if how.endswith("sampled")]
+
+    @property
     def ok(self) -> bool:
         return not self.clashes
 
     def __str__(self) -> str:
-        return "\n".join(map(str, self.clashes)) or "no clashes"
+        text = "\n".join(map(str, self.clashes)) or "no clashes"
+        if self.sampled:
+            text += "\nsampled only, so a clash could be missed: " + ", ".join(f"{a}/{b}" for a, b in self.sampled)
+        return text
 
 
 def _mesh(name: str, part) -> trimesh.Trimesh:
@@ -98,6 +115,8 @@ def _chains(parts, joints) -> dict[str, list[RotatingJoint]]:
         for name in (j.parent, j.child):
             if name not in parts:
                 raise ValueError(f"joint {j.name!r} names an unknown part {name!r}")
+        if any(other.name == j.name for other in parent_of.values()):
+            raise ValueError(f"two joints share the name {j.name!r}")
         if j.child in parent_of:
             raise ValueError(f"{j.child!r} hangs from two joints; a closed loop isn't supported yet")
         parent_of[j.child] = j
@@ -184,12 +203,69 @@ def _sample(a, fixed: _Fixed, b, moving, chain_a, chain_b, joints, need: float) 
     return [] if worst is None else [Clash(a, b, worst[0], _point(worst[1]), pose=worst[2])]
 
 
+def _wobble(joint: RotatingJoint, chain, mesh) -> float:
+    """Tilt from the joint's play, at the farthest the part can get from it in any pose.
+
+    Beyond the next joint out, that is at most the distances between joints added up, plus the part's
+    own extent from the last one.
+    """
+    outward = chain[chain.index(joint):]
+    reach = sum(math.dist(a.origin, b.origin) for a, b in zip(outward, outward[1:]))
+    return joint.wobble(reach + outward[-1].extent(mesh.vertices))
+
+
+def _overlap(a: trimesh.Trimesh, b: trimesh.Trimesh, transform) -> tuple[float, np.ndarray]:
+    moved = b.copy().apply_transform(transform)
+    if (a.bounds[0] > moved.bounds[1]).any() or (moved.bounds[0] > a.bounds[1]).any():
+        return 0.0, np.zeros(3)
+    shared = trimesh.boolean.intersection([a, moved], engine="manifold")
+    if shared.is_empty:
+        return 0.0, np.zeros(3)
+    return abs(float(shared.volume)), shared.bounds.mean(axis=0)
+
+
+def _contact(a, b, meshes, chains, between) -> list[Clash]:
+    """Parts meant to touch may share a surface but never volume."""
+    x, y = meshes[a], meshes[b]
+    if not between:
+        volume, point = _overlap(x, y, np.eye(4))
+        return [Clash(a, b, 0.0, _point(point))] if volume > OVERLAP else []
+    if len(between) == 1:
+        joint = between[0]
+        low, high = joint.limits
+        travel = math.radians(high - low) * joint.reach(y)
+        angles = np.linspace(low, high, max(2, math.ceil(travel / CONTACT_STEP) + 1))
+        spans, open_ = [], None
+        for angle in angles:
+            volume, point = _overlap(x, y, joint.transform(angle))
+            if volume > OVERLAP:
+                if open_ is None:
+                    open_ = [float(angle), float(angle), point]
+                open_[1] = float(angle)
+            elif open_ is not None:
+                spans.append(open_)
+                open_ = None
+        if open_ is not None:
+            spans.append(open_)
+        return [Clash(a, b, 0.0, _point(p), joint.name, s, e) for s, e, p in spans]
+    rng = np.random.default_rng(0)
+    low, high = np.array([j.limits for j in between], float).T
+    for values in rng.uniform(low, high, (SAMPLES, len(between))):
+        angles = {j.name: float(v) for j, v in zip(between, values)}
+        from_a = np.linalg.inv(_pose(chains[a], angles))
+        volume, point = _overlap(x, y, from_a @ _pose(chains[b], angles))
+        if volume > OVERLAP:
+            where = trimesh.transform_points([point], _pose(chains[a], angles))[0]
+            return [Clash(a, b, 0.0, _point(where), pose=angles)]
+    return []
+
+
 def check_clashes(parts: dict, joints: list[RotatingJoint], gap: float = 1.0, print_error: float = 0.0,
                   touching: list = (), sliding: list = ()) -> ClashReport:
     """Check every pair of parts. parts maps a name to a trimesh mesh or a build123d shape.
 
     Separate parts must stay `gap + print_error` apart, plus the wobble of the joints between them.
-    Pairs listed as touching or sliding are meant to be in contact, and are not checked.
+    Pairs listed as touching or sliding are meant to be in contact: they are only checked for overlap.
     """
     chains = _chains(parts, joints)
     meshes = {name: _mesh(name, part) for name, part in parts.items()}
@@ -202,15 +278,18 @@ def check_clashes(parts: dict, joints: list[RotatingJoint], gap: float = 1.0, pr
             marked[tuple(sorted(pair))] = mark
     clashes, methods = [], {}
     for a, b in itertools.combinations(sorted(meshes), 2):
-        if (a, b) in marked:
-            methods[a, b] = marked[a, b]
-            continue
         shared = [j for j in chains[a] if j in chains[b]]
         between = [j for j in chains[a] + chains[b] if j not in shared]
-        # Keep the part with fewer joints still, so a single joint always moves b.
+        # Keep the part with fewer joints still, so a single joint always moves y.
         x, y = (a, b) if len(chains[a]) <= len(chains[b]) else (b, a)
-        reaches = [j.reach(meshes[y] if j in chains[y] else meshes[x]) for j in between]  # of the part each joint moves
-        need = gap + print_error + sum(j.wobble(r) for j, r in zip(between, reaches))
+        if (a, b) in marked:
+            methods[a, b] = marked[a, b] + (", sampled" if between else "")
+            clashes += _contact(x, y, meshes, chains, between)
+            continue
+        need = gap + print_error
+        for j in between:
+            part = y if j in chains[y] else x
+            need += _wobble(j, chains[part], meshes[part])
         fixed = _Fixed(meshes[x])
         if not between:
             methods[a, b] = "static"
@@ -219,7 +298,7 @@ def check_clashes(parts: dict, joints: list[RotatingJoint], gap: float = 1.0, pr
                 clashes.append(Clash(x, y, distance, _point(point)))
         elif len(between) == 1:
             methods[a, b] = "conservative"
-            clashes += _sweep(x, fixed, y, meshes[y], between[0], need, reaches[0])
+            clashes += _sweep(x, fixed, y, meshes[y], between[0], need, between[0].reach(meshes[y]))
         else:
             methods[a, b] = "sampled"
             clashes += _sample(x, fixed, y, meshes[y], chains[x], chains[y], between, need)
