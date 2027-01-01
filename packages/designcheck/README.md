@@ -40,7 +40,7 @@ designcheck mount.py --json     # for tools and LLMs
 designcheck --explain D021
 ```
 
-The command runs the file you give it, so only check files you trust. It exits with 0 for no errors, 1 for errors and 2 for bad input.
+The command runs the file you give it, so only check files you trust. It exits with 0 for pass, 1 for fail and 2 for unknown or bad input. `--json` is the [shared report](../cadcore/README.md) with source lines beside each finding.
 
 ## Clashes in motion
 

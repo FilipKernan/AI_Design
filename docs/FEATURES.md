@@ -41,9 +41,9 @@ Status: **Review** = code exists and is in a pull request. **Partial** = some of
 
 | Item | Status |
 |------|--------|
-| Small `core` package (joint, units, report, profiles) with an import-linter check in CI | To do |
-| One report shape and exit codes 0, 1, 2 across `printcheck`, `designcheck`, `fits`, `sketchsolve` | To do |
-| One set of printer names and build volumes (`fits` and `printcheck` differ) | To do |
+| Small `core` package (joint, units, report, profiles) with an import-linter check in CI | Review |
+| One report shape and exit codes 0, 1, 2 across `printcheck`, `designcheck`, `fits`, `sketchsolve` | Review |
+| One set of printer names and build volumes in `core` | Review |
 | Engraved coupon labels fail `printcheck`'s wall check: needs a printed coupon to settle | To do |
 | A part floating above the rest is only a `printcheck` warning | To do |
 | `fits learn` replaces a calibration with only the sheets given | To do |

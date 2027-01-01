@@ -32,7 +32,7 @@ printcheck bracket.stl -p bambu_p1p -f my_filament.yaml --nozzle 0.6 --json
 printcheck --list
 ```
 
-The command exits with 0 for no errors, 1 for errors and 2 for bad input.
+The command exits with 0 for pass, 1 for fail and 2 for unknown or bad input. `--json` is the [shared report](../cadcore/README.md) with the measurements beside it.
 
 **Slicing.** `--slice` (or `slice=True`) also runs [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer), if installed, for filament and support weight. For print time, export your profile from PrusaSlicer (File > Export > Export Config) and pass it:
 
