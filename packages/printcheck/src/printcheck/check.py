@@ -10,6 +10,13 @@ MIN_OVERHANG_AREA = 1.0  # mm2, smaller patches are counted but not listed
 MAX_LISTED = 10  # issues listed per check
 
 
+def _inside_out_bodies(mesh) -> int:
+    """Bodies wound inwards that aren't cavities, which are wound inwards on purpose."""
+    bodies = mesh.split(only_watertight=False)
+    solid = [b for b in bodies if b.volume > 0]
+    return sum(1 for b in bodies if b.volume < 0 and not any(s.contains(b.vertices[:1])[0] for s in solid))
+
+
 def check(part, printer, filament, *, nozzle_diameter=None, layer_height=0.2, orient=True, slice=False,
           infill=15, slicer_config=None) -> PrintReport:
     """Check a part in its current orientation (+Z up).
@@ -50,7 +57,7 @@ def check(part, printer, filament, *, nozzle_diameter=None, layer_height=0.2, or
     # Mesh health
     if not mesh.is_watertight:
         add("error", "mesh", "The surface has holes, so the volume and thickness can't be trusted")
-    elif mesh.volume < 0:
+    elif mesh.volume < 0 or _inside_out_bodies(mesh):
         add("error", "mesh", "The surface is inside out (its normals point inwards), so thickness can't be measured")
 
     # Bed fit

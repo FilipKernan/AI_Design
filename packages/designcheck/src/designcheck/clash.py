@@ -18,7 +18,13 @@ TOLERANCE = 0.01  # mm; a spare gap below this counts as a clash, which also bou
 FINE_STEP = 0.25  # degrees between samples inside a clash, to find where it ends
 SAMPLES = 500     # random poses for a pair with two or more joints between it
 CONTACT_STEP = 0.5  # mm the fastest point moves between samples of a pair that is meant to touch
-OVERLAP = 1e-3      # mm3 of shared volume above which touching parts count as overlapping
+OVERLAP_DEPTH = 0.05  # mm; touching parts sharing a thinner skin than this differ only by tessellation
+
+
+def _not_negative(**values):
+    for name, value in values.items():
+        if not (math.isfinite(value) and value >= 0):
+            raise ValueError(f"{name} is {value}; give a number of 0 or more")
 
 
 @dataclass(frozen=True)
@@ -36,6 +42,7 @@ class RotatingJoint:
     def __post_init__(self):
         if self.limits[0] > self.limits[1]:
             raise ValueError(f"joint {self.name!r} has limits {self.limits}; give the lower one first")
+        _not_negative(play=self.play)
         if self.play and self.bearing_spacing <= 0:
             raise ValueError(f"joint {self.name!r} has play, so it needs a bearing_spacing")
 
@@ -105,6 +112,8 @@ def _mesh(name: str, part) -> trimesh.Trimesh:
         part = trimesh.Trimesh([tuple(v) for v in vertices], faces)
     if not part.is_watertight:
         raise ValueError(f"part {name!r} is not watertight, so overlap can't be told apart from clearance")
+    if not part.is_volume:
+        raise ValueError(f"part {name!r} is inside out or wound both ways; turn its faces outwards")
     return part
 
 
@@ -214,22 +223,44 @@ def _wobble(joint: RotatingJoint, chain, mesh) -> float:
     return joint.wobble(reach + outward[-1].extent(mesh.vertices))
 
 
-def _overlap(a: trimesh.Trimesh, b: trimesh.Trimesh, transform) -> tuple[float, np.ndarray]:
+def _reaches_past(points: np.ndarray, mesh: trimesh.Trimesh, depth: float) -> bool:
+    """Whether any point is more than `depth` from the mesh's surface."""
+    triangles = mesh.triangles
+    low, high = triangles.min(axis=1) - depth, triangles.max(axis=1) + depth
+    useful = (low <= points.max(axis=0)).all(axis=1) & (high >= points.min(axis=0)).all(axis=1)
+    triangles, low, high = triangles[useful], low[useful], high[useful]
+    for chunk in np.array_split(points, max(1, len(points) // 256)):
+        near = ((low <= chunk[:, None]) & (high >= chunk[:, None])).all(axis=2)
+        i, j = near.nonzero()
+        best = np.full(len(chunk), np.inf)
+        closest = trimesh.triangles.closest_point(triangles[j], chunk[i])
+        np.minimum.at(best, i, np.linalg.norm(closest - chunk[i], axis=1))
+        if (best > depth).any():
+            return True
+    return False
+
+
+def _overlap(a: trimesh.Trimesh, b: trimesh.Trimesh, transform) -> np.ndarray | None:
+    """Where two parts share more than a skin of volume, or None."""
     moved = b.copy().apply_transform(transform)
     if (a.bounds[0] > moved.bounds[1]).any() or (moved.bounds[0] > a.bounds[1]).any():
-        return 0.0, np.zeros(3)
+        return None
     shared = trimesh.boolean.intersection([a, moved], engine="manifold")
     if shared.is_empty:
-        return 0.0, np.zeros(3)
-    return abs(float(shared.volume)), shared.bounds.mean(axis=0)
+        return None
+    # The mean thickness finds parts that coincide; the surface points find a small deep poke.
+    points = np.vstack([shared.vertices, shared.triangles_center])
+    deep = (2 * abs(shared.volume) > OVERLAP_DEPTH * shared.area
+            or any(_reaches_past(points, mesh, OVERLAP_DEPTH) for mesh in (a, moved)))
+    return shared.bounds.mean(axis=0) if deep else None
 
 
 def _contact(a, b, meshes, chains, between) -> list[Clash]:
     """Parts meant to touch may share a surface but never volume."""
     x, y = meshes[a], meshes[b]
     if not between:
-        volume, point = _overlap(x, y, np.eye(4))
-        return [Clash(a, b, 0.0, _point(point))] if volume > OVERLAP else []
+        point = _overlap(x, y, np.eye(4))
+        return [] if point is None else [Clash(a, b, 0.0, _point(point))]
     if len(between) == 1:
         joint = between[0]
         low, high = joint.limits
@@ -237,8 +268,8 @@ def _contact(a, b, meshes, chains, between) -> list[Clash]:
         angles = np.linspace(low, high, max(2, math.ceil(travel / CONTACT_STEP) + 1))
         spans, open_ = [], None
         for angle in angles:
-            volume, point = _overlap(x, y, joint.transform(angle))
-            if volume > OVERLAP:
+            point = _overlap(x, y, joint.transform(angle))
+            if point is not None:
                 if open_ is None:
                     open_ = [float(angle), float(angle), point]
                 open_[1] = float(angle)
@@ -253,8 +284,8 @@ def _contact(a, b, meshes, chains, between) -> list[Clash]:
     for values in rng.uniform(low, high, (SAMPLES, len(between))):
         angles = {j.name: float(v) for j, v in zip(between, values)}
         from_a = np.linalg.inv(_pose(chains[a], angles))
-        volume, point = _overlap(x, y, from_a @ _pose(chains[b], angles))
-        if volume > OVERLAP:
+        point = _overlap(x, y, from_a @ _pose(chains[b], angles))
+        if point is not None:
             where = trimesh.transform_points([point], _pose(chains[a], angles))[0]
             return [Clash(a, b, 0.0, _point(where), pose=angles)]
     return []
@@ -267,6 +298,7 @@ def check_clashes(parts: dict, joints: list[RotatingJoint], gap: float = 1.0, pr
     Separate parts must stay `gap + print_error` apart, plus the wobble of the joints between them.
     Pairs listed as touching or sliding are meant to be in contact: they are only checked for overlap.
     """
+    _not_negative(gap=gap, print_error=print_error)
     chains = _chains(parts, joints)
     meshes = {name: _mesh(name, part) for name, part in parts.items()}
     marked = {}
