@@ -4,10 +4,10 @@ version = "0.1.0"
 description = "Python CAD stack for 3D-printed robots (working name)"
 requires-python = ">=3.13,<3.14"
 license = "Apache-2.0"
-dependencies = ["fits"]
+dependencies = ["fits", "printcheck[cad,mcp]"]
 
 [dependency-groups]
-dev = ["pytest>=8", "numpy"]
+dev = ["pytest>=8", "numpy", "matplotlib"]
 # Everything the spec has tested. Install with: uv sync --group full
 full = [
   "bd_warehouse==0.4.0",
@@ -30,7 +30,8 @@ members = ["packages/*"]
 
 [tool.uv.sources]
 fits = { workspace = true }
+printcheck = { workspace = true }
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "packages/printcheck/tests"]
 pythonpath = ["."]

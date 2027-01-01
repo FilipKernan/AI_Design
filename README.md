@@ -52,7 +52,8 @@ Print it as exported, motor plate down. The motor bolts to that flat outer face.
 
 | Folder | Holds |
 | --- | --- |
-| `packages/` | One folder per package. `printcheck` and `designcheck` go here next. |
+| `packages/printcheck/` | [Is this part printable?](packages/printcheck/README.md) |
+| `packages/fits/` | Fit coupons and drawn sizes |
 | `config/` | Your sizes |
 | `parts/` | Parametric parts |
 | `calibration/` | Learned printer errors, created by `fits learn` |
