@@ -63,7 +63,7 @@ def test_impossible_dimensions_are_never_a_nearest_guess():
     s.distance("a", "c", 2, name="ac")
     s.distance("b", "c", 3, name="bc")  # 2 + 3 can't span 10
     result = s.solve()
-    assert not result.ok and result.conflicts
+    assert not result.ok and "couldn't solve" in str(result)
 
 
 def test_missing_parameter_value_is_an_error():

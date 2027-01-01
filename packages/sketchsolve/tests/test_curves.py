@@ -73,7 +73,6 @@ def plate_area(span, rise, corner, bore_r):
     (40, 40, 6, 11), (30, 36, 4, 6), (80, 60, 10, 11), (31, 40, 6, 8), (120, 100, 20, 30)])
 def test_motor_plate_rebuilds_across_its_size_range(span, rise, corner, bore_r):
     plate = motor_plate()
-    plate.solve(span=40, rise=40, corner=6, bore_r=11)  # the nominal size, which the rough sketch is close to
     result = plate.solve(span=span, rise=rise, corner=corner, bore_r=bore_r)
     assert result.ok, str(result)
     assert result.radii["bl"] == pytest.approx(corner)
@@ -135,9 +134,10 @@ NOMINAL = dict(span=40, rise=40, corner=6, bore_r=11)
 
 def test_a_run_of_size_changes_never_flips_the_sketch():
     plate = motor_plate()
+    result = None
     for span, rise, corner, bore_r in [(40, 40, 6, 11), (150, 140, 30, 40), (30, 36, 4, 6), (150, 36, 4, 6),
                                        (30, 140, 12, 10), (40, 40, 6, 11)]:
-        result = plate.solve(span=span, rise=rise, corner=corner, bore_r=bore_r)
+        result = plate.solve(start=result, span=span, rise=rise, corner=corner, bore_r=bore_r)
         assert result.ok, f"{span} x {rise}: {result}"
         assert result.face().area == pytest.approx(plate_area(span, rise, corner, bore_r), rel=1e-6)
 
@@ -171,3 +171,71 @@ def test_a_mirrored_answer_is_reported_as_flipped():
     assert s.solve(w=10).ok
     result = s.solve(w=-10)  # c is now on the other side of the walk round the outline
     assert not result.ok and "flipped" in str(result)
+
+
+@pytest.mark.parametrize("size", [(150, 36, 4, 6), (120, 120, 10, 20), (200, 30, 3, 5), (36, 200, 5, 6)])
+def test_a_fresh_sketch_solves_far_from_its_rough_drawing(size):
+    result = motor_plate().solve(**dict(zip(("span", "rise", "corner", "bore_r"), size)))
+    assert result.ok, str(result)
+
+
+def disc():
+    s = Sketch()
+    s.point("o", 0, 0, fixed=True)
+    s.circle("rim", "o", 5)
+    s.radius("rim", "r")
+    return s
+
+
+def test_a_round_part_can_be_made():
+    s = disc()
+    s.profile("rim")
+    assert s.solve(r=12).face().area == pytest.approx(math.pi * 144)
+
+
+@pytest.mark.parametrize("value", [0, -3, float("nan"), float("inf")])
+def test_impossible_sizes_are_refused_before_solving(value):
+    with pytest.raises(ValueError, match="rim"):
+        disc().solve(r=value)
+
+
+def triangle(a, b, c, edges=("ab", "bc", "ca")):
+    s = Sketch()
+    s.point("a", 0, 0, fixed=True)
+    s.point("b", 14, 0)
+    s.point("c", 8, 6)
+    for name, p, q in (("ab", "a", "b"), ("bc", "b", "c"), ("ca", "c", "a")):
+        s.line(name, p, q)
+    s.horizontal("ab")
+    s.distance("a", "b", a)
+    s.distance("b", "c", b)
+    s.distance("c", "a", c)
+    s.profile(list(edges))
+    return s
+
+
+def test_an_open_outline_is_called_open():
+    result = triangle(14, 10, 10, edges=("ab", "bc")).solve()
+    assert not result.ok and "open" in str(result)
+
+
+def test_an_outline_with_no_area_is_refused():
+    assert not triangle(30, 15, 15).solve().ok
+
+
+def test_not_solving_is_unknown_and_not_blamed_on_a_conflict():
+    result = triangle(30, 5, 5).solve()  # 5 + 5 can't span 30, and no two constraints are the same one
+    assert not result.ok and result.verdict == "unknown"
+    assert result.conflicts == [] and "couldn't solve" in str(result)
+
+
+def test_verdicts():
+    assert triangle(14, 10, 10).solve().verdict == "pass"
+    assert triangle(14, 10, 10, edges=("ab", "bc")).solve().verdict == "fail"
+
+
+def test_a_result_does_not_depend_on_earlier_calls():
+    plate = motor_plate()
+    first = plate.solve(span=50, rise=45, corner=7, bore_r=12)
+    plate.solve(span=150, rise=36, corner=4, bore_r=6)
+    assert plate.solve(span=50, rise=45, corner=7, bore_r=12).points == first.points

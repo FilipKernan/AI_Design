@@ -51,3 +51,16 @@ def test_a_flipped_sketch_has_its_own_code():
     d.sketch("outline", s)
     [found] = d.check().diagnostics
     assert found.code == "D072" and "flipped" in found.message
+
+
+def test_a_sketch_that_cannot_be_solved_is_not_a_pass():
+    s = Sketch()
+    s.point("a", 0, 0, fixed=True)
+    s.point("b", 10, 0, fixed=True)
+    s.point("c", 5, 5)
+    s.distance("a", "c", 2)
+    s.distance("b", "c", 3)
+    d = Design("plate")
+    d.sketch("outline", s)
+    result = d.check()
+    assert not result.ok and [x.code for x in result.diagnostics] == ["D073"]
