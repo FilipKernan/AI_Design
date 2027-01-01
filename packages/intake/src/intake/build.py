@@ -23,5 +23,6 @@ def build(brief: Brief) -> Design:
     for v in brief.values:
         unit = getattr(designcheck, v.unit)
         low, high = v.limits
-        design.param(v.name, v.number * unit, min=low * unit, max=high * unit)
+        # A dimension you wrote or confirmed stays put unless you gave it a range.
+        design.param(v.name, v.number * unit, min=low * unit, max=high * unit, held=v.min is None and v.max is None)
     return design

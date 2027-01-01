@@ -1,11 +1,13 @@
 """What was read from a part's drawings: every value marked read, guessed, conflicting, missing or confirmed."""
 from __future__ import annotations
 
+import keyword
 import math
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-import yaml
+from ruamel.yaml import YAML
+from ruamel.yaml.error import YAMLError
 from cadcore.report import Diagnostic, Report, Severity, Verdict, run_checks
 from cadcore.units import UNITS
 
@@ -22,9 +24,29 @@ def _keys(what: str, data, allowed: set, needed: set) -> None:
 
 
 def _size(what: str, number) -> float:
-    if isinstance(number, bool) or not isinstance(number, (int, float)) or not (math.isfinite(number) and number > 0):
-        raise ValueError(f"{what} is {number!r}; give a number above 0")
+    if isinstance(number, bool) or not isinstance(number, (int, float)) or not 0 < number < 1e12:
+        raise ValueError(f"{what} is {str(number)[:20]}; give a number above 0 and below 1e12")
     return float(number)
+
+
+def _read(path: str | Path):
+    """The file as round-trip YAML, which keeps your comments and layout."""
+    try:
+        return YAML().load(Path(path).read_text(encoding="utf-8"))
+    except YAMLError as e:
+        raise ValueError(f"{path} isn't valid YAML: {e}") from e
+
+
+def confirm_in_file(path: str | Path, name: str, number: float) -> None:
+    """Write one confirmation into the file, leaving the rest as you wrote it. Nothing is written if refused."""
+    data = _read(path)
+    Brief.from_dict(data).confirm(name, number)
+    next(row for row in data["values"] if row["name"] == name)["confirmed"] = number
+    Brief.from_dict(data)
+    yaml = YAML()
+    yaml.indent(mapping=2, sequence=4, offset=2)
+    with Path(path).open("w", encoding="utf-8") as f:
+        yaml.dump(data, f)
 
 
 @dataclass(frozen=True)
@@ -49,9 +71,9 @@ class Value:
     scaled: bool = False  # the brief has a written dimension, so pixels can be sized
 
     def __post_init__(self):
-        if not str(self.name).isidentifier():
-            raise ValueError(f"{self.name!r} can't be a name; use letters, digits and underscores, not starting with a digit")
-        if self.unit not in UNITS:
+        if not (isinstance(self.name, str) and self.name.isidentifier() and not keyword.iskeyword(self.name)):
+            raise ValueError(f"{self.name!r} can't be a name; use letters, digits and underscores, not starting with a digit, and not a Python word")
+        if not isinstance(self.unit, str) or self.unit not in UNITS:
             raise ValueError(f"{self.name}: unknown unit {self.unit!r}; use one of {', '.join(UNITS)}")
         for number in [r.value for r in self.readings] + [v for v in (self.min, self.max, self.confirmed) if v is not None]:
             _size(self.name, number)
@@ -84,7 +106,7 @@ class Value:
 
     @property
     def limits(self) -> tuple[float, float]:
-        known = [self.confirmed] if self.confirmed is not None else [r.value for r in self.readings]
+        known = [self.number] if self.number is not None else [r.value for r in self.readings]
         low = self.min if self.min is not None else 0.5 * min(known, default=1)
         high = self.max if self.max is not None else 1.5 * max(known, default=1)
         return low, high
@@ -158,16 +180,21 @@ class Brief:
         _keys("the brief", data, {"part", "values"}, {"part", "values"})
         if not isinstance(data["values"], list) or not data["values"]:
             raise ValueError("the brief needs a list of values")
+        if not isinstance(data["part"], str) or not data["part"].strip():
+            raise ValueError("the brief needs the part's name: `part: <name>`")
         rows = []
         for row in data["values"]:
             _keys("a value", row, {"name", "readings", "unit", "min", "max", "confirmed"}, {"name"})
             readings = []
-            for reading in row.get("readings") or []:
+            given = row.get("readings")
+            if given is not None and not isinstance(given, list):
+                raise ValueError(f"{row['name']}: readings must be a list")
+            for reading in given or []:
                 _keys(f"a reading of {row['name']}", reading, {"value", "kind", "view"}, {"value", "kind", "view"})
                 readings.append(reading)
             rows.append((row, readings))
         scaled = any(r["kind"] == "written" for _, readings in rows for r in readings)
-        return cls(str(data["part"]), tuple(
+        return cls(data["part"], tuple(
             Value(row["name"], tuple(Reading(_size(row["name"], r["value"]), r["kind"], str(r["view"])) for r in readings),
                   row.get("unit", "mm"), row.get("min"), row.get("max"), row.get("confirmed"), scaled)
             for row, readings in rows))
@@ -183,14 +210,11 @@ class Brief:
 
     @classmethod
     def load(cls, path: str | Path) -> Brief:
-        try:
-            data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
-        except yaml.YAMLError as e:
-            raise ValueError(f"{path} isn't valid YAML: {e}") from e
-        return cls.from_dict(data)
+        return cls.from_dict(_read(path))
 
     def save(self, path: str | Path) -> None:
-        Path(path).write_text(yaml.safe_dump(self.to_dict(), sort_keys=False, allow_unicode=True), encoding="utf-8")
+        with Path(path).open("w", encoding="utf-8") as f:
+            YAML().dump(self.to_dict(), f)
 
     def confirm(self, name: str, number: float) -> Brief:
         """A new brief with one value settled by you."""

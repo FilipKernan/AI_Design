@@ -6,7 +6,7 @@ import sys
 
 from cadcore.report import CheckRun, Diagnostic, Report, Verdict
 
-from .brief import Brief
+from .brief import Brief, confirm_in_file
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -21,11 +21,11 @@ def main(argv: list[str] | None = None) -> int:
     confirm.add_argument("value", type=float)
     a = p.parse_args(argv)
     try:
-        brief = Brief.load(a.brief)
         if a.cmd == "confirm":
-            brief.confirm(a.name, a.value).save(a.brief)
+            confirm_in_file(a.brief, a.name, a.value)
             print(f"{a.name} = {a.value:g}")
             return 0
+        brief = Brief.load(a.brief)
     except (ValueError, OSError) as e:
         if not getattr(a, "json", False):
             print(f"intake: {e}", file=sys.stderr)

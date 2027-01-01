@@ -161,6 +161,7 @@ class _Param:
     dims: tuple
     span: Span
     var: object
+    held: bool = False  # never offered as the thing to change
 
 
 class Design:
@@ -174,8 +175,11 @@ class Design:
         self._measures: list = []
 
     # Writing the design
-    def param(self, name: str, value, *, min, max, tol=0, step=None) -> Expr:
-        """A number you can change. tol is the plus-or-minus error of the made part."""
+    def param(self, name: str, value, *, min, max, tol=0, step=None, held=False) -> Expr:
+        """A number you can change. tol is the plus-or-minus error of the made part.
+
+        held marks a number that was given, such as a written dimension: no fix will suggest changing it.
+        """
         if name in self._params:
             raise DesignError("D002", f"parameter `{name}` is defined twice")
         value = Expr.of(value)
@@ -185,8 +189,13 @@ class Design:
         if not nums[0] < nums[1] or step <= 0 or tol < 0:
             raise DesignError("D002", f"`{name}` needs min below max, a positive step and a tolerance of 0 or more")
         var = z3.Real(name)
-        self._params[name] = _Param(name, value.number(), *nums, tol, step, value.dims, caller(), var)
-        return Expr(var, lambda env: env[name], value.dims, frozenset([name]))
+        self._params[name] = _Param(name, value.number(), *nums, tol, step, value.dims, caller(), var, held)
+        return self[name]
+
+    def __getitem__(self, name: str) -> Expr:
+        """A parameter, for writing limits on a design built elsewhere."""
+        p = self._params[name]
+        return Expr(p.var, lambda env: env[name], p.dims, frozenset([name]))
 
     def require(self, limit: Constraint, why: str) -> None:
         """A limit the design must meet, including anywhere inside the tolerances."""
@@ -270,6 +279,8 @@ class Design:
         fixes = []
         for name in sorted(limit.params):
             p = self._params[name]
+            if p.held:
+                continue
             count = int(round((p.high - p.low) / p.step))
             grid = [round(p.low + i * p.step, 9) for i in range(min(count, 5000) + 1)]
             for v in sorted(grid, key=lambda v: abs(v - env[name])):
@@ -367,7 +378,11 @@ class Design:
             if exact:
                 notes.append(f"for example {self._say(bad, limit.params)}")
             fixes = self._fixes(limit, passing, env)
+            held = [f"`{n}`" for n in sorted(limit.params) if self._params[n].held]
             help_ = [] if fixes else ["no single parameter fixes this without breaking another requirement; change two together"]
+            if held:
+                are = "is" if len(held) == 1 else "are"
+                help_ = [f"{', '.join(held)} {are} held at the given value; change another value or the requirement"]
             found.append(Diagnostic("D021" if exact else "D020", "error",
                                     f"{why}: fails within tolerance" if exact else f"{why}: not met", [span], notes, help_, fixes,
                                     {"value": left, "limit": right, "op": limit.op}))

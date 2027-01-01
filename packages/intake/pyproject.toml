@@ -9,7 +9,7 @@ description = "What was read from a part's drawings, confirmed by you, turned in
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
-dependencies = ["pyyaml>=6", "cadcore", "designcheck"]
+dependencies = ["ruamel.yaml>=0.18", "cadcore", "designcheck"]
 
 [project.scripts]
 intake = "intake.cli:main"
