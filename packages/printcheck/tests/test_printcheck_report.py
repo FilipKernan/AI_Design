@@ -86,3 +86,14 @@ def test_command_line_errors_are_a_report_when_json_is_asked_for(capsys):
     assert main(["missing.stl", "-p", P1P, "-f", PLA, "--json"]) == 2
     out = json.loads(capsys.readouterr().out)
     assert out["verdict"] == "unknown" and out["diagnostics"][0]["fix"]
+
+
+@pytest.mark.parametrize("measure", ["bed_placement", "overhangs", "thickness"])
+def test_a_measurement_that_breaks_is_unknown_not_a_crash(monkeypatch, measure):
+    def broke(*a, **k):
+        raise RuntimeError("no rays")
+
+    monkeypatch.setattr(f"printcheck.check.{measure}", broke)
+    report = check(trimesh.creation.box(PARTS["pass"]), P1P, PLA)
+    assert report.to_report().verdict == Verdict.UNKNOWN
+    assert "no rays" in str(report) and json.loads(report.to_json())["verdict"] == "unknown"
