@@ -253,3 +253,11 @@ def test_a_design_file_on_another_windows_drive_still_renders(monkeypatch):
     result = d.check()
     monkeypatch.setattr("os.path.relpath", other_drive)
     assert "test_designcheck.py:" in str(result)
+
+
+def test_a_held_parameter_is_never_offered_as_the_fix():
+    d = Design("x")
+    width = d.param("width", 40 * mm, min=20 * mm, max=60 * mm, held=True)
+    d.require(width <= 35 * mm, "fits the slot")
+    [found] = d.check().diagnostics
+    assert not found.fixes and "`width` is held" in " ".join(found.help)

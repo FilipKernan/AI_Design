@@ -87,3 +87,31 @@ def test_a_name_given_twice_is_refused():
 def test_a_bad_confirmation_is_refused(name, number):
     with pytest.raises(ValueError):
         brief(value("width")).confirm(name, number)
+
+
+GOOD = value("width", (40, "written", "front"))
+
+
+@pytest.mark.parametrize("bad,says", [
+    ({**GOOD, "name": None}, "name"),
+    ({**GOOD, "name": ""}, "name"),
+    ({**GOOD, "name": "class"}, "name"),
+    ({**GOOD, "readings": 5}, "readings"),
+    ({**GOOD, "unit": ["mm"]}, "unit"),
+    ({**GOOD, "confirmed": int("9" * 400)}, "width"),
+    ({**GOOD, "min": "small"}, "width"),
+])
+def test_bad_input_that_used_to_slip_through_is_refused(bad, says):
+    with pytest.raises(ValueError, match=says):
+        brief(bad)
+
+
+@pytest.mark.parametrize("part", [None, "", ["a"]])
+def test_a_brief_needs_the_parts_name(part):
+    with pytest.raises(ValueError, match="part"):
+        Brief.from_dict({"part": part, "values": [GOOD]})
+
+
+def test_a_rejected_pixel_reading_does_not_widen_the_range():
+    b = brief(value("width", (400, "pixels", "photo"), (40, "written", "front")))
+    assert b.values[0].limits == (20, 60)

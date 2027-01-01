@@ -48,3 +48,17 @@ def test_nothing_is_built_while_a_value_is_open(readings):
     with pytest.raises(NotReady, match="hole") as refused:
         build(Brief.from_dict({"part": "bracket", "values": values}))
     assert not refused.value.report.ok
+
+
+def test_a_written_dimension_is_never_offered_as_the_fix():
+    d = build(Brief.from_dict(BRACKET))
+    d.require(d["width"] <= 35 * mm, "fits the slot")
+    [found] = d.check().diagnostics
+    assert not found.fixes and "`width` is held" in " ".join(found.help)
+
+
+def test_a_dimension_given_a_range_may_be_changed():
+    values = [{**BRACKET["values"][0], "min": 20, "max": 60}]
+    d = build(Brief.from_dict({"part": "bracket", "values": values}))
+    d.require(d["width"] <= 35 * mm, "fits the slot")
+    assert d.check().diagnostics[0].fixes

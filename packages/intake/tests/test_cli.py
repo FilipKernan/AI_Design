@@ -39,3 +39,11 @@ def test_a_file_that_cannot_be_read_is_unknown_without_a_traceback(tmp_path, cap
     path.write_text(text)
     assert main(["check", str(path), "--json"]) == 2
     assert json.loads(capsys.readouterr().out)["verdict"] == "unknown"
+
+
+def test_confirming_keeps_the_comments(tmp_path):
+    path = tmp_path / "brief.yaml"
+    path.write_text("# my bracket\n" + OPEN.replace("  - name: width\n", "  - name: width  # outer width\n"))
+    assert main(["confirm", str(path), "width", "42"]) == 0
+    text = path.read_text()
+    assert "# my bracket" in text and "# outer width" in text and Brief.load(path).values[0].number == 42
