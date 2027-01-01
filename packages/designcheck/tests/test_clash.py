@@ -163,7 +163,8 @@ def test_design_reports_a_clash_as_a_diagnostic():
 
 def test_design_without_clashes_passes_and_fast_mode_skips_geometry():
     assert _design(80).check().ok
-    assert _design(50).check(geometry=False).skipped == ["lift"]
+    fast = _design(50).check(geometry=False)
+    assert fast.ok and fast.diagnostics == []
 
 
 def test_clash_code_can_be_explained():
