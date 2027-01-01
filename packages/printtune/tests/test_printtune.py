@@ -3,6 +3,7 @@ import json
 import pytest
 import trimesh
 from build123d import Box
+from cadcore.profiles import load_printer
 from cadcore.report import Verdict
 from printcheck.slicer import find_slicer
 
@@ -150,3 +151,70 @@ def test_prusaslicer_totals_agree_within_two_percent():
         use = read(PrusaSlicer(printer="prusa_mk3", filament="petg").slice(mesh, Settings(pattern, 15, 2)))
         assert use.total == pytest.approx(use.claimed, rel=0.02), pattern
         assert use.by_type["Internal infill"] > 0
+
+
+@pytest.mark.parametrize("printer", ["bambu_p1p", "prusa_mk3"])
+def test_a_part_that_only_fits_turned_on_the_bed_is_turned(printer):  # U1
+    long = trimesh.creation.box((300, 10, 10))
+    result = tune(study(mesh=long, printer=printer, trials=4), FakeSlicer())
+    mesh, profile = result.best.mesh, load_printer(printer)
+    (x0, y0, z0), (x1, y1, _) = mesh.bounds
+    assert x0 >= -1e-6 and y0 >= -1e-6 and z0 == pytest.approx(0) and x1 <= profile.build_volume[0] + 1e-6
+    assert y1 <= profile.build_volume[1] + 1e-6
+    assert not any(x0 < b[2] and x1 > b[0] and y0 < b[3] and y1 > b[1] for b in profile.excluded_areas)
+    placed = long.copy()
+    placed.apply_transform(result.best.matrix)
+    assert placed.extents == pytest.approx(mesh.extents)
+
+
+def test_prusaslicer_keeps_the_part_where_it_was_placed():  # U1
+    try:
+        find_slicer()
+    except RuntimeError:
+        pytest.skip("PrusaSlicer not installed")
+    mesh = trimesh.creation.box((20, 20, 2), trimesh.transformations.translation_matrix((40, 190, 1)))
+    gcode = PrusaSlicer(printer="prusa_mk3", filament="petg").slice(mesh, Settings("grid", 15, 2))
+    moves = gcode.split(";TYPE:Perimeter", 1)[1].splitlines()
+    xs = [float(w[1:]) for line in moves[:40] if line.startswith("G1 ") for w in line.split() if w[0] == "X"]
+    assert xs and all(29 <= x <= 51 for x in xs)
+
+
+@pytest.mark.parametrize("bad", [None, "raise"], ids=["returns nothing", "raises"])
+def test_one_bad_parameter_value_does_not_lose_the_others(bad):  # U2
+    def part(t):
+        if t <= 5:
+            if bad == "raise":
+                raise RuntimeError("too thin")
+            return None
+        return trimesh.creation.box((30, 20, t))
+
+    result = tune(study(mesh=None, part=part, params={"t": (3, 8)}, trials=12, patterns=("gyroid",)), FakeSlicer())
+    assert result.best and result.best.params["t"] > 5
+    assert "M004" in [d.code for d in result.report.diagnostics] and result.report.verdict == Verdict.PASS
+
+
+@pytest.mark.parametrize("change,says", [({"walls": (2.5, 3.5)}, "walls"), ({"densities": (15.5, 30)}, "densities"),
+                                         ({"trials": 2.5}, "trials")])
+def test_counts_must_be_whole_numbers(change, says):  # U3
+    with pytest.raises(ValueError, match=says):
+        study(**change)
+
+
+def test_an_open_mesh_is_named_as_such():  # U4
+    broken = trimesh.creation.box((30, 20, 10))
+    broken.update_faces(range(len(broken.faces) - 1))
+    result = tune(study(mesh=broken, trials=3), FakeSlicer())
+    assert result.best is None and result.report.verdict == Verdict.FAIL
+    assert [d.code for d in result.report.diagnostics] == ["M005"] and "watertight" in str(result.report)
+
+
+def test_your_own_settings_file_is_not_overridden(tmp_path):  # U5
+    config = tmp_path / "mine.ini"
+    config.write_text("layer_height = 0.1\n")
+    mesh, settings = trimesh.creation.box((10, 10, 10)), Settings("grid", 20, 3)
+    args = PrusaSlicer("prusa_mk3", "petg", config=config).arguments(mesh, settings)
+    flags = {a.split("=")[0] for a in args}
+    assert {"--fill-pattern", "--fill-density", "--perimeters", "--load"} <= flags
+    assert not flags & {"--layer-height", "--temperature", "--bed-shape", "--nozzle-diameter", "--max-print-height",
+                        "--filament-diameter", "--support-material-threshold"}
+    assert "--layer-height" in {a.split("=")[0] for a in PrusaSlicer("prusa_mk3", "petg").arguments(mesh, settings)}

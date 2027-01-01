@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import runpy
 import sys
 from dataclasses import asdict
 from pathlib import Path
 
+from cadcore.outputs import Outputs
 from cadcore.report import CheckRun, Diagnostic, Report, Verdict, worst
 
 from .slicer import PrusaSlicer
@@ -23,9 +23,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", action="store_true")
     a = p.parse_args(argv)
     try:
-        source = hashlib.sha256(str(Path(a.file).resolve()).encode()).hexdigest()[:12]
-        written = Path(a.out) / f".{Path(a.file).stem}-{source}.printtune.json"  # what this file made last time
-        _forget(written)
+        outputs = Outputs(a.out, a.file, "printtune")
+        outputs.forget()
         path = Path(a.file).resolve(strict=True)
         sys.path.insert(0, str(path.parent))
         studies = list({id(v): v for v in runpy.run_path(str(path)).values() if isinstance(v, Tune)}.values())
@@ -48,8 +47,7 @@ def main(argv: list[str] | None = None) -> int:
                       "turn": [[round(float(v), 6) for v in row] for row in best.matrix[:3, :3]]}
             (Path(a.out) / f"{study.name}.settings.json").write_text(json.dumps(chosen, indent=2), encoding="utf-8")
             made += [f"{study.name}.stl", f"{study.name}.settings.json"]
-        if made:
-            written.write_text(json.dumps(made), encoding="utf-8")
+        outputs.record(made)
         reports = [r.report for r in results]
     except (Exception, SystemExit) as e:  # the file is a program, so anything can go wrong in it
         found = Diagnostic("M000", Verdict.UNKNOWN, f"{type(e).__name__}: {e}", method="static", source="input",
@@ -57,15 +55,6 @@ def main(argv: list[str] | None = None) -> int:
         reports = [Report(a.file, (CheckRun("input", "static", (found,)),))]
     print("[" + ",\n".join(r.to_json() for r in reports) + "]" if a.json else "\n\n".join(map(str, reports)))
     return {Verdict.PASS: 0, Verdict.FAIL: 1, Verdict.UNKNOWN: 2}[worst(r.verdict for r in reports)]
-
-
-def _forget(written: Path) -> None:
-    """Delete the last run's files first, so a file that now fails can't leave them looking current."""
-    if not written.is_file():
-        return
-    for name in json.loads(written.read_text(encoding="utf-8")):
-        (written.parent / Path(name).name).unlink(missing_ok=True)
-    written.unlink()
 
 
 if __name__ == "__main__":
