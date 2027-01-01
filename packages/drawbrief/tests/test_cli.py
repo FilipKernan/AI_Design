@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from intake.brief import Brief
-from intake.cli import main
+from drawbrief.brief import Brief
+from drawbrief.cli import main
 
 OPEN = """part: bracket
 values:

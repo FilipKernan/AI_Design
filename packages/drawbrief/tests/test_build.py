@@ -3,8 +3,8 @@ import pytest
 from build123d import Box
 from designcheck import mm
 
-from intake.brief import Brief
-from intake.build import NotReady, build
+from drawbrief.brief import Brief
+from drawbrief.build import NotReady, build
 
 BRACKET = {"part": "bracket", "values": [
     {"name": "width", "readings": [{"value": 40, "kind": "written", "view": "front"}]},

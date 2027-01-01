@@ -1,4 +1,4 @@
-"""Command line: intake check | confirm. Parses, calls and prints."""
+"""Command line: drawbrief check | confirm. Parses, calls and prints."""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +10,7 @@ from .brief import Brief, confirm_in_file
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="intake", description="Check and settle what was read from a part's drawings.")
+    p = argparse.ArgumentParser(prog="drawbrief", description="Check and settle what was read from a part's drawings.")
     sub = p.add_subparsers(dest="cmd", required=True)
     check = sub.add_parser("check", help="list every value that is still open")
     check.add_argument("brief")
@@ -28,7 +28,7 @@ def main(argv: list[str] | None = None) -> int:
         brief = Brief.load(a.brief)
     except (ValueError, OSError) as e:
         if not getattr(a, "json", False):
-            print(f"intake: {e}", file=sys.stderr)
+            print(f"drawbrief: {e}", file=sys.stderr)
             return 2
         failed = Diagnostic("I000", Verdict.UNKNOWN, str(e), method="static", source="input",
                             fix="correct the file named, then run the command again")

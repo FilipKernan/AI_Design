@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "intake"
+name = "drawbrief"
 version = "0.1.0"
 description = "What was read from a part's drawings, confirmed by you, turned into a checked design"
 readme = "README.md"
@@ -12,7 +12,7 @@ requires-python = ">=3.12"
 dependencies = ["ruamel.yaml>=0.18", "cadcore", "designcheck"]
 
 [project.scripts]
-intake = "intake.cli:main"
+drawbrief = "drawbrief.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/intake"]
+packages = ["src/drawbrief"]

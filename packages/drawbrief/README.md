@@ -1,4 +1,6 @@
-# intake
+# drawbrief
+
+The spec calls this feature `intake`. That name is taken on PyPI by another package, so this one is `drawbrief`.
 
 Turns what was read from a part's drawings into a checked design. A model reads the drawings and writes the
 brief; you confirm it; only then is any CAD written.
@@ -25,20 +27,28 @@ values:
 | `missing` | nothing gives it, or only pixels with no written dimension for scale | yes |
 | `guessed` | measured from pixels | yes, until you confirm |
 
+## Install
+
+Python 3.12 or newer. From this folder: `pip install ../cadcore ../designcheck .` The first two are packages in
+this repo that aren't on PyPI, so install them by path. In the repo, `uv sync` does it all.
+
 ## Use
 
-    uv run intake check brief.yaml          # exit 0 ready, 1 conflict, 2 open or unreadable
-    uv run intake confirm brief.yaml width 40
+    uv run drawbrief check brief.yaml          # exit 0 ready, 1 conflict, 2 open or unreadable
+    uv run drawbrief confirm brief.yaml width 40
 
 ```python
-from intake.brief import Brief
-from intake.build import build
+from drawbrief.brief import Brief
+from drawbrief.build import build
 
 design = build(Brief.load("brief.yaml"))   # a designcheck Design with one parameter per value
 ```
 
-Each parameter may change within `min` and `max` (half to one and a half times the value if not given).
+A value you give no `min` or `max` is held: `designcheck` never suggests changing it. Give a range to let it
+be changed.
 Add the CAD with `design.measured` or `design.printable`.
+
+`confirm` keeps your comments.
 
 ## Not built yet
 

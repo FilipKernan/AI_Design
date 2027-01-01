@@ -143,7 +143,7 @@ class ConflictCheck(_ValueCheck):
     name, code, status = "conflicts", "I001", "conflicting"
 
     def say(self, v):
-        return f"{v.name}: the views disagree: {v.said()}", f"confirm which is right: intake confirm <brief> {v.name} <number>"
+        return f"{v.name}: the views disagree: {v.said()}", f"confirm which is right: drawbrief confirm <brief> {v.name} <number>"
 
 
 class MissingCheck(_ValueCheck):
@@ -151,7 +151,7 @@ class MissingCheck(_ValueCheck):
 
     def say(self, v):
         why = "only pixel sizes, and no written dimension gives the scale" if v.readings else "nothing gives it"
-        return f"{v.name}: missing, {why}", f"measure it, then: intake confirm <brief> {v.name} <number>"
+        return f"{v.name}: missing, {why}", f"measure it, then: drawbrief confirm <brief> {v.name} <number>"
 
 
 class GuessCheck(_ValueCheck):
@@ -159,7 +159,7 @@ class GuessCheck(_ValueCheck):
 
     def say(self, v):
         return (f"{v.name}: {v.number:g} {v.unit} is a guess measured from pixels",
-                f"check it, then: intake confirm <brief> {v.name} <number>")
+                f"check it, then: drawbrief confirm <brief> {v.name} <number>")
 
 
 CHECKS = (ConflictCheck, MissingCheck, GuessCheck)

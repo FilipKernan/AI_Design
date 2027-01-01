@@ -2,7 +2,7 @@
 import pytest
 from cadcore.report import Verdict
 
-from intake.brief import Brief
+from drawbrief.brief import Brief
 
 
 def brief(*values):
