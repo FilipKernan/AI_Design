@@ -1,0 +1,7 @@
+name: Prusa MK3 / MK3S
+build_volume: [250, 210, 210]        # mm: X, Y, Z
+excluded_areas: []
+nozzle_diameter: 0.4                 # mm
+max_nozzle_temp: 300                 # deg C
+max_bed_temp: 120                    # deg C
+enclosed: false

@@ -1,6 +1,7 @@
 # cadstack (working name)
 
-Python CAD tools for 3D-printed robots. This is the foundation (milestone 1) and the fit coupon part of milestone 3.
+Python CAD tools for 3D-printed robots. So far: the foundation, `printcheck`, `designcheck` and the fit coupons.
+Contributions follow red-green TDD; see [CLAUDE.md](CLAUDE.md).
 Tested on Linux with Python 3.13. Lengths are millimetres; gaps are across the diameter.
 
 ## Install
@@ -51,8 +52,10 @@ Print it as exported, motor plate down. The motor bolts to that flat outer face.
 
 | Folder | Holds |
 | --- | --- |
-| `packages/` | One folder per package. `printcheck` and `designcheck` go here next. |
+| `packages/printcheck/` | [Is this part printable?](packages/printcheck/README.md) |
+| `packages/designcheck/` | [Does this design meet its requirements?](packages/designcheck/README.md) |
+| `packages/fits/` | Fit coupons and drawn sizes |
 | `config/` | Your sizes |
 | `parts/` | Parametric parts |
 | `calibration/` | Learned printer errors, created by `fits learn` |
-| `tests/` | Geometry tests, run on every change |
+| `tests/` | Fit and motor mount tests. Each package also has its own `tests/` |

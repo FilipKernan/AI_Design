@@ -1,0 +1,22 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "designcheck"
+version = "0.1.0"
+description = "Compiler-style errors for mechanical designs: units, requirements, tolerances and proofs"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = ["z3-solver>=4.13"]
+
+[project.optional-dependencies]
+print = ["printcheck>=0.2"]
+dev = ["pytest"]
+
+[project.scripts]
+designcheck = "designcheck.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/designcheck"]

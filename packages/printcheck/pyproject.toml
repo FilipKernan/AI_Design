@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "printcheck"
+version = "0.2.0"
+description = "Printability checks for 3D-printed parts, with measured values and locations an LLM can act on"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = ["numpy>=2", "scipy", "trimesh>=4.5", "embreex", "networkx", "pyyaml"]
+
+[project.optional-dependencies]
+cad = ["build123d>=0.13,<0.14"]
+mcp = ["mcp>=2,<3"]
+dev = ["pytest", "build123d>=0.13,<0.14", "mcp>=2,<3", "matplotlib"]
+
+[project.scripts]
+printcheck = "printcheck.cli:main"
+printcheck-mcp = "printcheck.mcp_server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/printcheck"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
