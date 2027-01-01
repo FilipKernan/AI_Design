@@ -63,3 +63,79 @@ def test_message_names_parts_joint_and_angles():
 def test_joint_naming_an_unknown_part_is_rejected():
     with pytest.raises(ValueError, match="unknown part"):
         check_clashes({"arm": ARM}, [SHOULDER])
+
+
+def test_part_swallowed_by_another_counts_as_overlapping():
+    parts = {"base": box((-40, 40), (20, 60), (-20, 20)), "bead": box((-1, 1), (38, 42), (-1, 1)),
+             "arm": ARM}
+    report = check_clashes(parts, [SHOULDER], touching=[("arm", "base")])
+    found = [c for c in report.clashes if {c.a, c.b} == {"base", "bead"}]
+    assert len(found) == 1 and found[0].gap == 0
+
+
+def test_every_pair_is_checked_including_parts_with_no_joint():
+    parts = {"base": post(45, 50), "arm": ARM, "cover": post(-45, 50)}
+    report = check_clashes(parts, [SHOULDER])
+    assert {frozenset((c.a, c.b)) for c in report.clashes} == {
+        frozenset(("arm", "base")), frozenset(("arm", "cover"))}
+    assert report.methods[("base", "cover")] == "static"
+
+
+def test_fixed_parts_too_close_are_reported_without_angles():
+    parts = {"base": box((0, 10), (0, 10), (0, 10)), "cover": box((10.5, 20), (0, 10), (0, 10))}
+    [clash] = check_clashes(parts, []).clashes
+    assert clash.joint is None and clash.gap == pytest.approx(0.5)
+    assert "0.50 mm apart" in str(clash)
+
+
+@pytest.mark.parametrize("mark", ["touching", "sliding"])
+def test_pairs_marked_as_in_contact_are_not_checked(mark):
+    report = check_clashes({"base": post(45, 50), "arm": ARM}, [SHOULDER], **{mark: [("base", "arm")]})
+    assert report.ok
+    assert report.methods[("arm", "base")] == mark
+
+
+def test_print_error_is_added_to_the_gap():
+    parts = {"base": post(45, 61.8), "arm": ARM}  # the tip passes 1.3 mm from the post
+    assert check_clashes(parts, [SHOULDER], gap=1.0).ok
+    assert not check_clashes(parts, [SHOULDER], gap=1.0, print_error=0.5).ok
+
+
+def test_joint_play_adds_tip_wobble_to_the_gap():
+    parts = {"base": post(45, 61.8), "arm": ARM}
+    loose = RotatingJoint("shoulder", "base", "arm", (0, 0, 1), (-90, 90), play=0.2, bearing_spacing=20)
+    # 0.2 mm of play x 60 mm reach / 20 mm between bearings = 0.6 mm of wobble
+    assert not check_clashes(parts, [loose], gap=1.0).ok
+
+
+ELBOW = RotatingJoint("elbow", parent="arm", child="forearm", axis=(0, 0, 1), origin=(60, 0, 0),
+                      limits=(-150, 150))
+
+
+def test_two_joints_between_parts_are_sampled_and_say_so():
+    parts = {"base": box((-5, 5), (-5, 5), (0, 4)), "arm": ARM.copy(),
+             "forearm": box((62, 120), (-2, 2), (0, 4))}
+    report = check_clashes(parts, [SHOULDER, ELBOW], touching=[("base", "arm"), ("arm", "forearm")])
+    assert report.methods[("base", "forearm")] == "sampled"
+    [clash] = report.clashes  # the forearm folds back onto the base
+    assert set(clash.pose) == {"shoulder", "elbow"}
+    assert "sampled" in str(clash)
+
+
+def test_part_with_two_parents_is_rejected():
+    second = RotatingJoint("extra", "cover", "arm", (0, 0, 1), (0, 10))
+    with pytest.raises(ValueError, match="closed loop"):
+        check_clashes({"base": ARM, "arm": ARM, "cover": ARM}, [SHOULDER, second])
+
+
+def test_mesh_with_holes_is_rejected():
+    open_box = box((0, 10), (0, 10), (0, 10))
+    open_box.update_faces(range(len(open_box.faces) - 2))
+    with pytest.raises(ValueError, match="watertight"):
+        check_clashes({"base": open_box, "arm": ARM}, [SHOULDER])
+
+
+def test_build123d_solids_are_accepted():
+    build123d = pytest.importorskip("build123d")
+    parts = {"base": build123d.Pos(15, 0, 0) * build123d.Box(5, 5, 5), "arm": build123d.Box(10, 4, 4)}
+    assert not check_clashes(parts, [], gap=6.0).ok
