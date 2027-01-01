@@ -32,17 +32,22 @@ class PrusaSlicer:
         if config and not Path(config).is_file():
             raise ValueError(f"no slicer settings file at {config}")
 
-    def slice(self, mesh, settings: Settings) -> str:
+    def arguments(self, mesh, settings: Settings) -> list[str]:
+        """The part stays where the mesh has it. Your own settings file is left to say everything it says."""
+        (x0, y0, _), (x1, y1, _) = mesh.bounds
+        tuned = [f"--fill-pattern={settings.pattern}", f"--fill-density={settings.density}%",
+                 f"--perimeters={settings.walls}", "--support-material", f"--center={(x0 + x1) / 2:g},{(y0 + y1) / 2:g}"]
+        if self.config:
+            return ["--load", str(self.config), *tuned]
         x, y, z = self.printer.build_volume
         f = self.filament
-        args = [find_slicer(), "--export-gcode", *(["--load", str(self.config)] if self.config else []),
-                f"--nozzle-diameter={self.printer.nozzle_diameter}", f"--layer-height={self.layer_height}",
+        return [f"--nozzle-diameter={self.printer.nozzle_diameter}", f"--layer-height={self.layer_height}",
                 f"--filament-diameter={FILAMENT_DIAMETER}", f"--temperature={f.nozzle_temp:g}",
-                f"--fill-pattern={settings.pattern}", f"--fill-density={settings.density}%",
-                f"--perimeters={settings.walls}", "--support-material",
                 f"--support-material-threshold={90 - f.max_overhang_angle:g}",
-                f"--bed-shape=0x0,{x:g}x0,{x:g}x{y:g},0x{y:g}", f"--max-print-height={z:g}",
-                f"--center={x / 2:g},{y / 2:g}"]
+                f"--bed-shape=0x0,{x:g}x0,{x:g}x{y:g},0x{y:g}", f"--max-print-height={z:g}", *tuned]
+
+    def slice(self, mesh, settings: Settings) -> str:
+        args = [find_slicer(), "--export-gcode", *self.arguments(mesh, settings)]
         with tempfile.TemporaryDirectory() as d:
             stl, out = Path(d) / "part.stl", Path(d) / "part.gcode"
             mesh.export(stl)

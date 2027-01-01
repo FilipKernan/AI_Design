@@ -28,7 +28,8 @@ plate = Tune("plate", part=lambda t: Box(40, 20, t), params={"t": (3, 8)},
 
 - It changes: your part's parameters, which way up, infill pattern and density, and walls.
 - `printcheck` and the bed drop candidates before anything is sliced.
-- Print time is reported only with `--config`, your own PrusaSlicer settings file.
+- Print time is reported only with `--config`, your own PrusaSlicer settings file. With it, your file sets the
+  layer height, temperatures and bed; only infill, walls and support are changed.
 - `turn` in the settings file is the rotation from the part as drawn to how it is printed.
 
 | Code | Means |
@@ -37,6 +38,8 @@ plate = Tune("plate", part=lambda t: Box(40, 20, t), params={"t": (3, 8)},
 | `M001` | nothing in the ranges is acceptable |
 | `M002` | the G-code doesn't add up to the slicer's total within 2% (unknown) |
 | `M003` | the slicer failed on some or all candidates |
+| `M004` | your part function failed for some or all values |
+| `M005` | the shape isn't watertight |
 
 ## Not built yet
 

@@ -14,7 +14,7 @@ import trimesh
 from cadcore.profiles import load_filament, load_printer
 from cadcore.report import Diagnostic, Report, Severity, Verdict, run_checks
 from printcheck.check import check
-from printcheck.geometry import bed_placement, orientations, to_mesh
+from printcheck.geometry import bed_placement, clear_spot, orientations, to_mesh
 
 from .gcode import Use, read
 from .slicer import PATTERNS, Settings, Slicer
@@ -45,6 +45,9 @@ class Tune:
         if not (isinstance(self.name, str) and self.name.isidentifier()):
             raise ValueError(f"{self.name!r} can't be a name; use letters, digits and underscores")
         load_printer(self.printer), load_filament(self.filament)
+        for name, values in (("densities", self.densities), ("walls", self.walls), ("trials", (self.trials,))):
+            if not all(type(v) is int for v in values):
+                raise ValueError(f"{name} must be whole numbers, not {getattr(self, name)}")
         object.__setattr__(self, "patterns", tuple(self.patterns))
         low, high = self.densities
         if not 0 < low <= high < 100:
@@ -91,6 +94,8 @@ class _Search:
         self.shapes: dict = {}
         self.sliced: dict = {}
         self.failures: list[str] = []
+        self.broken: dict = {}  # parameters whose shape couldn't be made: why
+        self.open: set = set()  # parameters whose shape isn't watertight
         self.found: list[Candidate] = []
 
     def ways_up(self, params: dict) -> list:
@@ -98,21 +103,34 @@ class _Search:
         key = tuple(sorted(params.items()))
         if key not in self.shapes:
             s, p, f = self.study, self.printer, self.filament
-            mesh = to_mesh(s.mesh if s.part is None else s.part(**params))
-            out = []
-            if s.accept is None or s.accept(mesh, params):
+            out = self.shapes[key] = []
+            try:
+                mesh = to_mesh(s.mesh if s.part is None else s.part(**params))
+                wanted = s.accept is None or s.accept(mesh, params)
+            except Exception as e:  # your own code: one bad set of values mustn't lose the others
+                self.broken[key] = f"{type(e).__name__}: {e}"
+                return out
+            if not mesh.is_watertight:
+                self.open.add(key)
+                return out
+            if wanted:
                 for way in orientations(mesh, p.build_volume, p.excluded_areas, f.max_overhang_angle, 0.2,
                                         f.max_bridge, limit=WAYS):
                     if s.load_axis and abs(way.matrix[2, AXES[s.load_axis]]) > UPRIGHT:
                         continue
                     turned = mesh.copy()
                     turned.apply_transform(way.matrix)
-                    turned.apply_translation((0, 0, -turned.bounds[0, 2]))
-                    if not bed_placement(turned, p.build_volume, p.excluded_areas)[0]:
+                    fits, angle, _ = bed_placement(turned, p.build_volume, p.excluded_areas)
+                    if not fits:
                         continue
+                    spin = trimesh.transformations.rotation_matrix(math.radians(angle), (0, 0, 1))
+                    turned.apply_transform(spin)
+                    spot = clear_spot(*turned.extents[:2], p.build_volume, p.excluded_areas)
+                    turned.apply_translation((*(np.array(spot) - turned.bounds[0, :2]), -turned.bounds[0, 2]))
                     if check(turned, p, f, orient=False).to_report().verdict != Verdict.FAIL:
-                        out.append((turned, way.matrix))
-            self.shapes[key] = out[:WAYS]
+                        out.append((turned, spin @ way.matrix))
+                    if len(out) == WAYS:
+                        break
         return self.shapes[key]
 
     def score(self, params: dict, way: int, settings: Settings) -> float:
@@ -173,7 +191,7 @@ class AcceptableCheck(_Check):
     name = "something to print"
 
     def run(self):
-        if self.best or self.search.failures:
+        if self.best or self.search.failures or self.search.broken or self.search.open:
             return []
         return [self.found("M001", Verdict.FAIL, "no shape and way up in the ranges passes your requirements, "
                            "printcheck, the bed and the load direction", "widen the ranges or ease the requirement")]
@@ -194,6 +212,25 @@ class TotalsCheck(_Check):
                            limit=AGREE)]
 
 
+class ShapeCheck(_Check):
+    name = "shapes"
+
+    def run(self):
+        out = []
+        # With a candidate to show, a set of values that failed is a warning and no more.
+        severity = Severity.WARNING if self.best else Severity.ERROR
+        if broken := self.search.broken:
+            out.append(self.found("M004", Verdict.PASS if self.best else Verdict.UNKNOWN,
+                                  f"the part couldn't be made for {len(broken)} sets of values: "
+                                  f"{next(iter(broken.values()))}", "correct the part function or narrow params",
+                                  severity))
+        if self.search.open:
+            out.append(self.found("M005", Verdict.PASS if self.best else Verdict.FAIL,
+                                  f"the shape isn't watertight for {len(self.search.open)} sets of values",
+                                  "close its holes", severity))
+        return out
+
+
 class SlicedCheck(_Check):
     name = "slicer"
 
@@ -211,5 +248,6 @@ def tune(study: Tune, slicer: Slicer) -> Result:
     search = _Search(study, slicer)
     search.run()
     best = min(search.found, key=lambda c: (c.grams, c.settings.walls, c.settings.density), default=None)
-    checks = [AcceptableCheck(search, best), TotalsCheck(search, best), SlicedCheck(search, best)]
+    checks = [AcceptableCheck(search, best), ShapeCheck(search, best), TotalsCheck(search, best),
+              SlicedCheck(search, best)]
     return Result(run_checks(study.name, checks), best, len(search.found))
