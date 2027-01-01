@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 import trimesh
-from build123d import Cylinder, Pos
+from build123d import Box, Compound, Cylinder, Pos, Sphere
 from cadcore.report import Verdict
 
 from organicpart.cli import main
@@ -92,3 +92,57 @@ def test_command_line_writes_the_mesh_only_when_it_passes(tmp_path, capsys):
                    "part = Recipe('gone', trimesh.creation.box((10, 10, 10)), cutters=[trimesh.creation.box((20, 20, 20))])\n")
     assert main([str(bad), "-o", str(tmp_path / "out")]) == 1 and not (tmp_path / "out" / "gone.stl").exists()
     assert main([str(tmp_path / "none.py")]) == 2
+
+
+def overlapping_trimesh():
+    return trimesh.util.concatenate([box((10, 10, 10), (0, 0, 0)), box((10, 10, 10), (5, 0, 0))])
+
+
+@pytest.mark.parametrize("body", [Compound([Box(10, 10, 10), Pos(5, 0, 0) * Box(10, 10, 10)]), overlapping_trimesh()],
+                         ids=["build123d", "trimesh"])
+def test_overlapping_solids_in_one_input_are_joined(body):  # H1
+    result = build(Recipe("pair", body))
+    assert result.report.verdict == Verdict.PASS, str(result.report)
+    assert result.mesh.volume == pytest.approx(1500, rel=1e-6)
+
+
+def test_a_hollow_input_stays_hollow():
+    hollow = trimesh.boolean.difference([box((20, 20, 20), (0, 0, 0)), box((5, 5, 5), (0, 0, 0))], engine="manifold")
+    assert build(Recipe("hollow", hollow)).mesh.volume == pytest.approx(8000 - 125)
+
+
+def test_an_inside_out_part_beside_a_good_one_is_refused():
+    wrong = box((10, 10, 10), (30, 0, 0))
+    wrong.invert()
+    with pytest.raises(ValueError, match="inside out"):
+        Recipe("mixed", trimesh.util.concatenate([box((10, 10, 10), (0, 0, 0)), wrong]))
+
+
+@pytest.mark.parametrize("field", ["cutters", "keep_out"])
+def test_a_shape_that_removes_nothing_is_warned_about(field):  # H2
+    result = build(Recipe("plain", box((20, 20, 20), (0, 0, 0)), **{field: [box((5, 5, 5), (100, 0, 0))]}))
+    found, = result.report.diagnostics
+    assert result.mesh is not None and found.code == "H006" and found.source == f"{field}[0]" and found.fix
+
+
+def test_a_sealed_cavity_is_warned_about():  # H3
+    result = build(Recipe("void", Box(20, 20, 20), keep_out=[Box(5, 5, 5)]))
+    found, = result.report.diagnostics
+    assert result.mesh is not None and found.code == "H007" and found.fix
+
+
+def test_a_recipe_file_that_breaks_does_not_leave_its_old_mesh(tmp_path):  # H4
+    part, out = tmp_path / "part.py", tmp_path / "out"
+    part.write_text("import trimesh\nfrom organicpart.part import Recipe\n"
+                    "part = Recipe('block', trimesh.creation.box((10, 10, 10)))\n")
+    other = tmp_path / "other.py"
+    other.write_text(part.read_text().replace("'block'", "'keep'"))
+    assert main([str(part), "-o", str(out)]) == 0 and main([str(other), "-o", str(out)]) == 0
+    part.write_text("this is not python")
+    assert main([str(part), "-o", str(out)]) == 2
+    assert not (out / "block.stl").exists() and (out / "keep.stl").exists()
+
+
+def test_a_tolerance_too_small_to_mesh_is_refused():  # H5
+    with pytest.raises(ValueError, match="tol"):
+        Recipe("tiny", Sphere(10), tol=1e-9)
