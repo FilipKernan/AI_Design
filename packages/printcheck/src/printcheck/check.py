@@ -221,6 +221,13 @@ CHECKS_RUN = (FilamentCheck, LayerHeightCheck, MeshCheck, BedFitCheck, OverhangC
               WallCheck, FloorCheck)
 
 
+def _measured(measure):
+    try:
+        return measure()
+    except Exception:
+        return None
+
+
 def check(part, printer, filament, *, nozzle_diameter=None, layer_height=0.2, orient=True, slice=False,
           infill=15, slicer_config=None) -> PrintReport:
     """Check a part in its current orientation (+Z up).
@@ -256,18 +263,22 @@ def check(part, printer, filament, *, nozzle_diameter=None, layer_height=0.2, or
 
         sliced = slice_part(mesh, printer, filament, layer_height, infill, slicer_config)
 
-    fits = subject.bed[0]
-    everything, regions = subject.overhangs
-    t = subject.thickness
+    # A measurement that raised has already made its checks unknown, so here it is just missing.
+    fits = _measured(lambda: subject.bed[0])
+    patches = _measured(lambda: subject.overhangs)
+    everything, regions = patches or (None, None)
+    t = _measured(lambda: subject.thickness)
+    area = lambda found: round(sum(r.value for r in found), 2)
     rounded = lambda v: None if v is None else round(v, 3)
     return PrintReport(
         printer=printer.name, filament=filament.name, nozzle_diameter=printer.nozzle_diameter,
         layer_height=layer_height,
         size=tuple(round(float(v), 2) for v in mesh.extents),
         solid_mass_g=round(abs(float(mesh.volume)) * filament.density / 1000, 2),
-        bed_fit=fits, overhang_area=round(sum(r.value for r in regions), 2),
-        min_wall=rounded(t.minimum(True)), min_floor=rounded(t.minimum(False)),
-        bridge_area=round(sum(r.value for r in everything) - sum(r.value for r in regions), 2),
+        bed_fit=fits, overhang_area=None if patches is None else area(regions),
+        min_wall=None if t is None else rounded(t.minimum(True)),
+        min_floor=None if t is None else rounded(t.minimum(False)),
+        bridge_area=None if patches is None else round(area(everything) - area(regions), 2),
         better_rotation=next((c.better for c in checks if isinstance(c, OrientationCheck)), None),
         slice=sliced, checks=report.checks, skipped=skipped,
     )

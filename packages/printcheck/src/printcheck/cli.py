@@ -31,7 +31,7 @@ def main(argv=None) -> int:
     try:
         report = check(a.part, a.printer, a.filament, nozzle_diameter=a.nozzle, layer_height=a.layer,
                        slice=a.slice or bool(a.slicer_config), infill=a.infill, slicer_config=a.slicer_config)
-    except (ValueError, TypeError, OSError, ImportError, RuntimeError) as e:
+    except Exception as e:  # whatever broke, the answer is "couldn't run", not a traceback
         if not a.json:
             print(f"printcheck: {e}", file=sys.stderr)
             return 2
