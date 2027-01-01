@@ -30,7 +30,6 @@ def load(folder, name, kind):
     if kind == "mjcf":
         return mujoco.MjModel.from_xml_path(str(folder / f"{name}.xml"))
     spec = mujoco.MjSpec.from_file(str(folder / f"{name}.urdf"))
-    spec.compiler.strippath = False
     loops = folder / f"{name}.loops.yaml"
     if loops.exists():
         for loop in yaml.safe_load(loops.read_text())["loops"]:
