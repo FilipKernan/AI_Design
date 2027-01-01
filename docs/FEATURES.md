@@ -15,7 +15,7 @@ Status: **Review** = code exists and is in a pull request. **Partial** = some of
 | 5 | Clash checks in motion (own milestone with fits) | Overlap depth, naming the dimensions behind a clash, guarantee for 2-3 joints | Review |
 | 6 | Shared joint definition | Bearing pair, fits on the joint, hard stops, keep-out shapes | Partial |
 | 7 | `sketchsolve`: sketch constraints | Ellipses and splines. Lines, arcs, circles, conflicts and flips are done | Review |
-| 8 | `intake`: drawings + short description to a design | Read, confirm, build, compare | To do |
+| 8 | `intake`: drawings + short description to a design | The brief, confirm and parameters are done. Still: reading the images, render-and-compare, holes and joints as features, angles, MCP, gate on a sketched bracket | Partial |
 | 9 | `robotexport`: MJCF, URDF, SDF | Try `sw2robot` first; mass and inertia; loop files | To do |
 | 10 | `linkage`: closed loops | Flat one-loop and multi-loop, 3D, multi-motor, geared | To do |
 | 11 | `linkage`: flexing joints | Living hinges, flexing strips, strain limits, bend tests | To do |
