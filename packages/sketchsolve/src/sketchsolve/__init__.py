@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from planegcs import Sketch as _Gcs
 
 RESIDUAL = 1e-6  # largest constraint error accepted as solved
+STEPS = (8, 32)  # when one jump from the last good shape fails, walk there in this many steps
 
 
 @dataclass
@@ -25,11 +26,12 @@ class SketchResult:
     conflicts: list[str]          # constraints that can't all hold
     points: dict[str, tuple[float, float]]
     radii: dict[str, float]
+    problem: str = ""             # solved, but not into a usable shape
     _sketch: "Sketch" = field(repr=False, default=None)
 
     @property
     def ok(self) -> bool:
-        return not self.conflicts and self.dof == 0
+        return not self.conflicts and self.dof == 0 and not self.problem
 
     def __str__(self) -> str:
         lines = []
@@ -38,6 +40,8 @@ class SketchResult:
         elif self.dof:
             lines.append(f"{', '.join(self.loose)} can still move; {self.dof} more "
                          f"{'dimension is' if self.dof == 1 else 'dimensions are'} needed")
+        elif self.problem:
+            lines.append(self.problem)
         return "\n".join(lines) or "solved"
 
     def face(self):
@@ -58,6 +62,7 @@ class Sketch:
         self._constraints: list[tuple[str, str, tuple, object]] = []  # name, kind, entities, value
         self._outline: list[str] = []
         self._holes: list[str | list[str]] = []
+        self._last = None  # (values, solved result) of the last good solve
 
     # Geometry
     def point(self, name: str, x: float, y: float, fixed: bool = False) -> None:
@@ -172,6 +177,7 @@ class Sketch:
     def _new(self, name: str) -> None:
         if any(name in t for t in (self._points, self._lines, self._circles, self._arcs)):
             raise ValueError(f"{name!r} is already defined")
+        self._last = None
 
     def _need(self, table: dict, *names: str) -> None:
         for n in names:
@@ -183,6 +189,7 @@ class Sketch:
         if any(c[0] == name for c in self._constraints):
             raise ValueError(f"constraint {name!r} is already defined")
         self._constraints.append((name, kind, entities, value))
+        self._last = None
 
     # Solving
     def solve(self, **params: float) -> SketchResult:
@@ -193,32 +200,68 @@ class Sketch:
                     raise ValueError(f"no value given for parameter {value!r}")
                 value = params[value]
             values[name] = value
-        gcs, ids, tags = self._build(values)
+        result = self._attempt(values, self._last and self._last[1])
+        if not result.ok and not result.dof and self._last:
+            result = next((r for n in STEPS if (r := self._walk(values, n)).ok), result)
+        if result.ok:
+            self._last = values, result
+        return result
+
+    def _walk(self, target: dict, steps: int) -> SketchResult:
+        """Move the dimensions a little at a time, each solve starting from the one before."""
+        start, shape = self._last
+        for i in range(1, steps + 1):
+            values = {n: v if v is None else start[n] + (v - start[n]) * i / steps for n, v in target.items()}
+            shape = self._attempt(values, shape)
+            if not shape.ok:
+                break
+        return shape
+
+    def _attempt(self, values: dict, start: SketchResult | None) -> SketchResult:
+        """One solve, beginning from `start`, or from the rough sketch."""
+        gcs, ids, tags = self._build(values, start)
         gcs.solve()
         diagnosis = gcs.diagnose()
         conflicts = {tags[t] for t in diagnosis.conflicting if t in tags}
         conflicts |= {name for tag, name in tags.items() if abs(gcs.constraint_error(tag)) > RESIDUAL}
-        loose = [] if conflicts or not diagnosis.dof else self._loose(values, diagnosis.dof)
+        loose = [] if conflicts or not diagnosis.dof else self._loose(values, start, diagnosis.dof)
         radii = {n: gcs.get_circle(ids[n]).radius for n in self._circles}
         radii |= {n: gcs.get_arc(ids[n]).radius for n in self._arcs}
-        return SketchResult(diagnosis.dof, loose, [c[0] for c in self._constraints if c[0] in conflicts],
-                            {n: gcs.get_point(ids[n]) for n in self._points}, radii, self)
+        result = SketchResult(diagnosis.dof, loose, [c[0] for c in self._constraints if c[0] in conflicts],
+                              {n: gcs.get_point(ids[n]) for n in self._points}, radii, _sketch=self)
+        if result.ok and self._outline:
+            result.problem = self._check_shape(result)
+        return result
 
-    def _build(self, values: dict):
+    def _check_shape(self, result: SketchResult) -> str:
+        from .build import face, turns
+
+        drawn = {n: (x, y) for n, (x, y, _) in self._points.items()}
+        if turns(self, result.points) != turns(self, drawn):
+            return "the sketch flipped: the outline now runs the other way round from the rough sketch"
+        try:
+            valid = face(self, result).is_valid
+        except Exception:  # OpenCascade raises several unrelated types for a shape it can't build
+            valid = False
+        return "" if valid else "the outline or a hole crosses itself or another, or a hole is outside"
+
+    def _build(self, values: dict, start: SketchResult | None = None):
         """A fresh solver with everything in it, the ids of each entity, and each constraint's tag."""
         gcs = _Gcs()
         ids, tags = {}, {}
-        for name, (x, y, fixed) in self._points.items():
+        points = {n: start.points[n] if start else (x, y) for n, (x, y, _) in self._points.items()}
+        for name, (_, _, fixed) in self._points.items():
+            x, y = points[name]
             ids[name] = gcs.add_fixed_point(x, y) if fixed else gcs.add_point(x, y)
         for name, (a, b) in self._lines.items():
             ids[name] = gcs.add_line(ids[a], ids[b])
         for name, (center, radius) in self._circles.items():
-            ids[name] = gcs.add_circle(ids[center], gcs.add_param(radius))
-        for name, (center, start, end) in self._arcs.items():
-            (cx, cy, _), (sx, sy, _), (ex, ey, _) = (self._points[p] for p in (center, start, end))
+            ids[name] = gcs.add_circle(ids[center], gcs.add_param(start.radii[name] if start else radius))
+        for name, (center, begin, end) in self._arcs.items():
+            (cx, cy), (sx, sy), (ex, ey) = (points[p] for p in (center, begin, end))
             first = math.atan2(sy - cy, sx - cx)
             sweep = (math.atan2(ey - cy, ex - cx) - first) % math.tau
-            ids[name] = gcs.add_arc_cse(ids[center], ids[start], ids[end], math.hypot(sx - cx, sy - cy),
+            ids[name] = gcs.add_arc_cse(ids[center], ids[begin], ids[end], math.hypot(sx - cx, sy - cy),
                                         first, first + sweep)
         for name, kind, on, _ in self._constraints:
             tags[self._constrain(gcs, ids, kind, on, values.get(name))] = name
@@ -243,6 +286,11 @@ class Sketch:
         if kind == "radius":
             return (gcs.set_circle_radius if shape[0] == "circle" else gcs.set_arc_radius)(at[0], float(value))
         if kind == "tangent":
+            joint = set(self._ends(on[0])) & set(self._ends(on[1]))
+            if joint:  # tangent where they meet: the direct form, which stays well-conditioned
+                point = ids[min(joint)]
+                now = gcs.calculate_angle_via_point(*at, point)
+                return gcs.set_angle_via_point(*at, point, math.pi * round(now / math.pi))
             if shape == ["arc", "circle"]:
                 at, shape = at[::-1], shape[::-1]
             return getattr(gcs, f"tangent_{shape[0]}_{shape[1]}")(*at)
@@ -256,10 +304,16 @@ class Sketch:
             return getattr(gcs, f"point_on_{shape[1]}")(*at)
         return gcs.symmetric_point(*at)
 
-    def _loose(self, values: dict, dof: int) -> list[str]:
+    def _ends(self, name: str) -> tuple:
+        """The named points where a line or arc begins and ends."""
+        if name in self._lines:
+            return self._lines[name]
+        return self._arcs[name][1:] if name in self._arcs else ()
+
+    def _loose(self, values: dict, start: SketchResult | None, dof: int) -> list[str]:
         """Pin each coordinate and radius in turn: if that removes a degree of freedom, it was free."""
         def frees(pin) -> bool:
-            gcs, ids, _ = self._build(values)
+            gcs, ids, _ = self._build(values, start)
             gcs.solve()
             pin(gcs, ids)
             return gcs.diagnose().dof < dof
