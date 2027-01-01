@@ -118,3 +118,19 @@ Passing covers only the sizes tried.
 | `D081` | a geometry check fails at some size |
 | `D082` | there was nothing to build, or fewer than 5 sizes (unknown) |
 | `D083` | a check couldn't be decided at some size, or a tool is missing (unknown) |
+
+## Hand calculations
+
+`designcheck.formulas` has the sums a model should not do itself: cantilever stress and sag, the torque to
+hold a mass or climb a slope, and a thread's pull-out force. Each result carries its formula and inputs.
+`judge(calc, Limit(value, unit, source), safety)` fails one without the margin (`D090`), and is unknown
+where the formula doesn't hold (`D091`). A pull-out needs a safety factor of 3 or more, since its formula is an
+upper estimate. Also the `calculate` MCP tool; there is no command for it yet.
+
+```python
+from designcheck.formulas import Limit, cantilever_stress, judge
+stress = cantilever_stress(force=10, length=100, width=10, thickness=5)   # 24 MPa
+print(judge(stress, Limit(50.8, "MPa", "PolyLite PETG data sheet V5.4, printed flat"), safety=2))
+```
+
+These are for straight, simple shapes. Printed strength depends on your filament and settings, so test it.

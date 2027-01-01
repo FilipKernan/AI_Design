@@ -39,6 +39,8 @@ HOW_TO_FIX = {
     "D081": "build the part at that size and fix the geometry, or narrow the range",
     "D082": "add a geometry check, or widen a range so some size meets the requirements",
     "D083": "install the tool or fix what is named, then sweep again",
+    "D090": "change the part, the load or the motor",
+    "D091": "use a simulation or a bench test for this shape",
 }
 UNDECIDED = ("D001", "D002", "D031", "D042", "D073")  # not a pass, and not shown to fail either
 
@@ -65,6 +67,8 @@ EXPLAIN = {
     "D081": "In a sweep, a geometry check fails at another size.",
     "D082": "A sweep found nothing or too little to build, so this is unknown.",
     "D083": "In a sweep, a check couldn't be decided at some size, so this is unknown.",
+    "D090": "A hand calculation leaves less than the safety factor asked for.",
+    "D091": "A hand calculation's formula doesn't hold for this shape, so this is unknown.",
 }
 
 

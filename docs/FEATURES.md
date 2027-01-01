@@ -29,7 +29,7 @@ Status: **Review** = code exists and is in a pull request. **Partial** = some of
 | Feature | Status |
 |---------|--------|
 | Every check callable from Python, command line and MCP (`printcheck`, `designcheck`, `fits` and clashes have MCP tools; the newer packages don't yet) | Partial |
-| Physics goes to calculators: tested formula library, every number has a source | To do |
+| Physics goes to calculators: tested formula library (`designcheck.formulas`). Still: motor heating, bolt patterns, a command | Partial |
 | Parameter sweep (`designcheck --sweep`) | Review |
 | Local model setup and a test set of about 20 parts | To do |
 | Rolling robot checks: carried items, removable tool path, weight budgets, sensor views, magnetic hold, swappable sensors, owned-parts list | To do |
