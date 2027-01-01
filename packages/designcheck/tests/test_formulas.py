@@ -55,14 +55,14 @@ def test_within_the_safety_factor_passes_and_over_it_fails():
     assert f.judge(stress, limit(50.8), safety=2).verdict == Verdict.PASS
     report = f.judge(stress, limit(42.8), safety=2)
     found, = report.diagnostics
-    assert report.verdict == Verdict.FAIL and found.code == "H001"
+    assert report.verdict == Verdict.FAIL and found.code == "D090"
     assert found.value == pytest.approx(24) and found.limit == pytest.approx(21.4) and "data sheet" in found.source
 
 
 def test_a_beam_too_stubby_or_bent_too_far_for_the_formula_is_unknown():
     for calc in (f.cantilever_stress(10, 20, 10, 5), f.cantilever_deflection(20, 100, 10, 3, 2100)):
         report = f.judge(calc, limit(1e6, calc.unit), safety=1)
-        assert report.verdict == Verdict.UNKNOWN and report.diagnostics[0].code == "H002"
+        assert report.verdict == Verdict.UNKNOWN and report.diagnostics[0].code == "D091"
 
 
 @pytest.mark.parametrize("bad", [{"safety": 0.5}, {"unit": "N"}])
@@ -90,3 +90,33 @@ def test_mcp_calculates_and_judges():
 def test_mcp_refusals_are_unknown_and_say_how_to_fix(args):
     out = call(**args)
     assert out["verdict"] == "unknown" and out["diagnostics"][0]["fix"]
+
+
+def test_a_pull_out_needs_more_margin_because_the_formula_is_an_upper_estimate():
+    pull = f.thread_pullout(diameter=3, engaged=6, shear_strength=20)
+    with pytest.raises(ValueError, match="at least 3"):
+        f.judge(pull, limit(500, "N"), safety=2)
+    assert f.judge(pull, limit(300, "N"), safety=3).verdict == Verdict.PASS
+
+
+def test_a_pass_says_what_it_was_judged_against():
+    report = f.judge(f.cantilever_stress(10, 100, 10, 5), limit(50.8), safety=2)
+    name = report.checks[0].name
+    assert "25.4 MPa" in name and "safety 2" in name and "data sheet" in name
+
+
+def test_mcp_says_the_limit_source_and_safety_it_used():
+    inputs = {"mass": 500, "reach": 100}
+    out = call(formula="holding_torque", inputs=inputs, limit=2000, unit="N·mm", source="servo sheet")
+    assert out["limit"] == {"value": 2000, "unit": "N·mm", "source": "servo sheet"} and out["safety"] == 2
+    pull = call(formula="thread_pullout", inputs={"diameter": 3, "engaged": 6, "shear_strength": 20}, limit=100,
+                unit="N", source="load cell")
+    assert pull["verdict"] == "pass" and pull["safety"] == 3
+
+
+@pytest.mark.parametrize("inputs", [{"force": 1e308, "length": 1e308, "width": 1, "thickness": 1},
+                                    {"force": 1, "length": 1, "width": 1, "thickness": 1e-200}])
+def test_numbers_too_big_or_small_to_work_with_are_refused(inputs):
+    with pytest.raises(ValueError, match="too large or too small"):
+        f.cantilever_stress(**inputs)
+    assert call(formula="cantilever_stress", inputs=inputs)["verdict"] == "unknown"
