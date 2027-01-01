@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import itertools
 import json
 import math
@@ -35,7 +36,7 @@ HOW_TO_FIX = {
     "D072": "change the rough sketch or a dimension so the outline keeps its shape",
     "D073": "change the rough sketch to sit closer to the dimensions",
 }
-UNDECIDED = ("D002", "D031", "D042", "D073")  # not a pass, and not shown to fail either
+UNDECIDED = ("D001", "D002", "D031", "D042", "D073")  # not a pass, and not shown to fail either
 
 EXPLAIN = {
     "D001": "Units don't match, like adding a length to a mass.",
@@ -87,14 +88,18 @@ class Diagnostic:
     fixes: list[Fix] = field(default_factory=list)
     data: dict = field(default_factory=dict)
 
+    @property
+    def verdict(self) -> shared.Verdict:
+        if self.level == "warning":
+            return shared.Verdict.PASS
+        unknown = self.code in UNDECIDED or self.data.get("verdict") == "unknown"
+        return shared.Verdict.UNKNOWN if unknown else shared.Verdict.FAIL
+
     def to_shared(self, method: str) -> shared.Diagnostic:
-        verdict = (shared.Verdict.PASS if self.level == "warning" else
-                   shared.Verdict.UNKNOWN if self.code in UNDECIDED or self.data.get("verdict") == "unknown" else
-                   shared.Verdict.FAIL)
         number = lambda key: self.data.get(key) if isinstance(self.data.get(key), (int, float)) else None
         at = f"{_near(self.spans[0].file)}:{self.spans[0].line}" if self.spans else ""
         fix = [*self.help, *(f.message for f in self.fixes)] or [self.data.get("fix") or HOW_TO_FIX[self.code]]
-        return shared.Diagnostic(self.code, verdict, self.message, shared.Severity(self.level), number("value"),
+        return shared.Diagnostic(self.code, self.verdict, self.message, shared.Severity(self.level), number("value"),
                                  number("limit"), location=self.data.get("location"), method=method, source=at,
                                  fix="; ".join(fix))
 
@@ -392,23 +397,32 @@ class Design:
 
         # Pass 4: the real geometry
         for check in self._measures:
+            ready = check.bound(env)
             try:
-                mine = check.run(env)
+                mine = ready.run()
             except Exception as e:
                 mine = [Diagnostic("D042", "error", f"{check.name}: {type(e).__name__}: {e}", [check.span])]
             found += mine
-            ran.append((check.name, check.method, mine))
+            ran.append((check.name, ready.method, mine))
         return Result(self.name, found, proven, [], ran)
 
 
 class GeometryCheck:
-    """A check on real geometry. Each kind of check is a subclass with its own run."""
+    """A check on real geometry, with the shared `Check` interface: name, method and run().
+
+    Each kind is a subclass. `bound` gives the copy that runs at one set of values.
+    """
     method = "measured"
 
     def __init__(self, name: str, span: Span):
         self.name, self.span = name, span
 
-    def run(self, env: dict) -> list[Diagnostic]:
+    def bound(self, env: dict) -> "GeometryCheck":
+        mine = copy.copy(self)
+        mine.env = env
+        return mine
+
+    def run(self) -> list[Diagnostic]:
         raise NotImplementedError
 
 
@@ -417,8 +431,8 @@ class Measurement(GeometryCheck):
         super().__init__(name, span)
         self.fn, self.unit, self.limits, self.within = fn, unit, limits, within
 
-    def run(self, env):
-        name, unit = self.name, self.unit
+    def run(self):
+        env, name, unit = self.env, self.name, self.unit
         value = float(self.fn(SimpleNamespace(**env))) * unit.number()
         if not math.isfinite(value):
             raise ValueError(f"the measurement returned {value}, not a number that can be checked")
@@ -442,7 +456,8 @@ class PrintCheck(GeometryCheck):
         super().__init__(name, span)
         self.part, self.printer, self.filament, self.options = part, printer, filament, options
 
-    def run(self, env):
+    def run(self):
+        env = self.env
         from printcheck import check
 
         report = check(self.part(SimpleNamespace(**env)), self.printer, self.filament, **self.options)
@@ -460,7 +475,8 @@ class MotionCheck(GeometryCheck):
         super().__init__(name, span)
         self.assembly, self.options = assembly, options
 
-    def run(self, env):
+    def run(self):
+        env = self.env
         from .clash import check_clashes
 
         report = check_clashes(*self.assembly(SimpleNamespace(**env)), **self.options)
@@ -478,7 +494,8 @@ class SketchCheck(GeometryCheck):
         super().__init__(name, span)
         self.sketch, self.params = sketch, params
 
-    def run(self, env):
+    def run(self):
+        env = self.env
         result = self.sketch.solve(**(self.params(SimpleNamespace(**env)) if self.params else {}))
         if result.ok:
             return []

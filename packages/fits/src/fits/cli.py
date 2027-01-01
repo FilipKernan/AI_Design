@@ -5,6 +5,7 @@ import argparse
 import json
 import sys
 
+from cadcore.profiles import ALIASES
 from cadcore.report import CheckRun, Diagnostic, Report, Verdict
 
 from .calibrate import learn
@@ -38,8 +39,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--kind", choices=["hole", "peg", "slot"], default="hole")
     s.add_argument("--direction", choices=["flat", "upright"], default="flat")
     s.add_argument("--calibration", default="calibration")
+    short = {full: name for name, full in ALIASES.items()}
     for q in (c, s):
-        q.add_argument("--printer", choices=list(printers()), required=True)
+        q.add_argument("--printer", choices=list(printers()), type=lambda n: short.get(n, n), required=True,
+                       help="short or full name, such as p1p or bambu_p1p")
         q.add_argument("--filament", default="petg")
     a = p.parse_args(argv)
     try:
