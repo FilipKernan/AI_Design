@@ -14,7 +14,8 @@ We are following red-green TDD for all features.
 
 ## Design rules
 
-New and changed code follows these. Older code that doesn't yet is fixed as it is touched, test first.
+New and changed code follows these. Existing code that doesn't yet, including PRs 1 to 5, is fixed as it is
+touched, test first.
 
 ### Object-oriented design
 
@@ -28,15 +29,17 @@ New and changed code follows these. Older code that doesn't yet is fixed as it i
 ### Patterns
 
 1. **Three verdicts.** A check returns `pass`, `fail` or `unknown`. A report is ok only if every requested
-   check ran and passed. NaN, infinity, timeouts and unsupported cases are `unknown`. Reports name each
-   check that ran and its method (`proven`, `conservative`, `sampled`).
+   check ran and passed. A warning is a `pass` with severity `warning`. A check skipped on request (fast
+   mode, slicing off, touching or sliding pairs) is listed as skipped and doesn't affect ok. A non-finite
+   computed value, a timeout or an unsupported case is `unknown`. Reports name each check that ran and its
+   method (`proven`, `conservative`, `sampled`, `static`, `measured`).
 2. **Reject bad input early.** Constructors and loaders refuse impossible values (unordered limits, duplicate
    names, non-finite numbers, inside-out meshes). A refused command writes no files. A result depends only
-   on its inputs, not on earlier calls.
+   on its inputs: earlier state, such as a sketch's last good shape, is passed in explicitly.
 3. **Planted-fault tests.** Each check has a clean case and a deliberately broken case it must catch, over a
    range of sizes. Compare against a slow exact method where one exists.
-4. **One report shape.** All packages return the same diagnostic: code, verdict, message, value, limit, unit,
-   location, method, source, fix. Exit codes: 0 pass, 1 fail, 2 unknown or couldn't run. No raw tracebacks;
+4. **One report shape.** All packages return the same diagnostic: code, verdict, severity, message, value, limit, unit,
+   location, method, source, fix. Exit codes: 0 pass, 1 fail, 2 unknown or couldn't run; `fail` beats `unknown`. No raw tracebacks;
    every error says how to fix it.
 5. **Thin adapters.** Logic lives in the Python API. The command line and MCP tool only parse, call and print,
    and one test checks all three give the same verdict.
