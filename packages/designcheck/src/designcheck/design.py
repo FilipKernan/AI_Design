@@ -274,6 +274,13 @@ class Design:
         for signs in itertools.product((-1, 1), repeat=min(len(toleranced), 6)):
             yield {**env, **{p.name: env[p.name] + sign * p.tol for p, sign in zip(toleranced, signs)}}
 
+    def _held_help(self, names) -> list[str]:
+        held = [f"`{n}`" for n in sorted(names) if self._params[n].held]
+        if not held:
+            return []
+        are = "is" if len(held) == 1 else "are"
+        return [f"{', '.join(held)} {are} held at the given value; change another value or the requirement"]
+
     def _fixes(self, limit, passing, env) -> list[Fix]:
         """The nearest single-parameter changes that meet this limit and keep the passing ones."""
         need = [limit, *passing]
@@ -351,9 +358,10 @@ class Design:
             ranges = ", ".join(f"{n} held at {show(env[n], p.dims)}" if p.held else f"{n} {show(p.low, p.dims)} to {show(p.high, p.dims)}"
                                for n, p in self._params.items() if n in names)
             message = "this requirement can never be met" if len(rows) == 1 else f"these {len(rows)} requirements conflict"
+            help_ = self._held_help(names) or ["relax one of them, or widen a parameter's range"]
             found.append(Diagnostic("D010", "error", message, [r[2] for r in rows],
                                     [*(f"line {r[2].line}: {r[1]}" for r in rows), f"tried every value in: {ranges}"],
-                                    ["relax one of them, or widen a parameter's range"]))
+                                    help_))
             done("requirements")
             return stop()
         if answer == z3.unknown:
@@ -380,11 +388,8 @@ class Design:
             if exact:
                 notes.append(f"for example {self._say(bad, limit.params)}")
             fixes = self._fixes(limit, passing, env)
-            held = [f"`{n}`" for n in sorted(limit.params) if self._params[n].held]
             help_ = [] if fixes else ["no single parameter fixes this without breaking another requirement; change two together"]
-            if held:
-                are = "is" if len(held) == 1 else "are"
-                help_ = [f"{', '.join(held)} {are} held at the given value; change another value or the requirement"]
+            help_ = self._held_help(limit.params) or help_
             found.append(Diagnostic("D021" if exact else "D020", "error",
                                     f"{why}: fails within tolerance" if exact else f"{why}: not met", [span], notes, help_, fixes,
                                     {"value": left, "limit": right, "op": limit.op}))
