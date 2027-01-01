@@ -158,3 +158,21 @@ def broken(**change):
 def test_other_mechanisms_that_make_no_sense_are_refused(change, says):
     with pytest.raises(ValueError, match=says):
         broken(**change)
+
+
+@pytest.mark.parametrize("step", [0.25, 0.5, 1.0, 1.7, 2.0])
+def test_chaining_short_solves_through_a_lock_up_keeps_the_arrangement(step):
+    lift = parallel_lift()
+    pose = lift.solve({"a": 0})
+    for i in range(1, round(130 / step) + 1):
+        pose = lift.solve({"a": min(i * step, 130)}, start=pose)
+    assert pose.angles["b"] == pytest.approx(-pose.angles["a"], abs=0.1)
+    assert pose.past_lock_up
+
+
+def test_turning_back_after_a_lock_up_keeps_the_arrangement():
+    lift = parallel_lift()
+    there = lift.solve({"a": 120})
+    back = lift.solve({"a": 119.5}, start=there)
+    home = lift.solve({"a": 30}, start=back)
+    assert home.angles["b"] == pytest.approx(-30, abs=0.1)
