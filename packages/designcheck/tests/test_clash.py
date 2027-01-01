@@ -283,3 +283,9 @@ def test_an_inside_out_part_is_named():
     flipped.invert()
     with pytest.raises(ValueError, match="'base'.*inside out"):
         check_clashes({"base": flipped, "arm": ARM}, [SHOULDER], touching=[("arm", "base")])
+
+
+@pytest.mark.parametrize("other", [box((0, 10), (0, 10), (0, 10)), box((0, 10), (0, 10), (9.8, 20))])
+def test_real_overlaps_between_touching_parts_are_still_found(other):
+    parts = {"base": box((0, 10), (0, 10), (0, 10)), "other": other}
+    assert not check_clashes(parts, [], touching=[("base", "other")]).ok
