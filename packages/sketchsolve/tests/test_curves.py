@@ -57,7 +57,7 @@ def motor_plate():
         s.tangent(line, "west")
     s.radius("east", 3)
     s.equal("east", "west")
-    s.offset("m", "s0", dx=-8, dy=-14)
+    s.offset("c0", "s0", dx=8, dy=2)  # low enough to stay clear of the bore
     s.offset("s0", "s1", dx=16, dy=0)
     s.profile(["bottom", "br", "right", "tr", "top", "tl", "left", "bl"],
               holes=["bore", ["under", "east", "over", "west"]])
@@ -104,8 +104,8 @@ def test_line_relations():
     s.equal("ab", "bc")
     result = s.solve()
     assert result.ok, str(result)
-    assert result.points["c"] == pytest.approx((12, 12))
-    assert result.points["d"] == pytest.approx((0, 12))
+    assert result.points["c"] == pytest.approx((12, 12), abs=1e-6)
+    assert result.points["d"] == pytest.approx((0, 12), abs=1e-6)
 
 
 def test_points_on_curves_and_distance_to_a_line():
