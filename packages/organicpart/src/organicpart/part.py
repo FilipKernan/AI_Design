@@ -30,17 +30,19 @@ def _joined(what: str, mesh: trimesh.Trimesh) -> trimesh.Trimesh:
     shells = mesh.split(only_watertight=False)
     if len(shells) < 2 or not all(s.is_watertight and s.is_winding_consistent for s in shells):
         return mesh  # one shell needs nothing; an open one is reported by InputCheck
-    solids = [s for s in shells if s.volume > 0]
-    cavities = [s.copy() for s in shells if s.volume < 0]
+    solids = sorted((s for s in shells if s.volume > 0), key=lambda s: s.volume)
     if not solids:
         return mesh
-    for cavity in cavities:
+    hollows: list[list] = [[] for _ in solids]
+    for cavity in (s.copy() for s in shells if s.volume < 0):
         cavity.invert()
-    solid = _boolean("union", solids)
-    for cavity in cavities:
-        if abs(_shared(cavity, solid) - cavity.volume) > CHANGE:
+        # It belongs to the smallest solid around it, and must not be cut from any other.
+        owner = next((i for i, solid in enumerate(solids)
+                      if solid.volume > cavity.volume and abs(_shared(cavity, solid) - cavity.volume) <= CHANGE), None)
+        if owner is None:
             raise ValueError(f"{what} has a part that is inside out; point its faces outwards")
-    return _boolean("difference", [solid, *cavities])
+        hollows[owner].append(cavity)
+    return _boolean("union", [_boolean("difference", [solid, *cut]) for solid, cut in zip(solids, hollows)])
 
 
 def _shared(a: trimesh.Trimesh, b: trimesh.Trimesh) -> float:

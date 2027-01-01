@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import runpy
 import sys
@@ -19,7 +20,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", action="store_true")
     a = p.parse_args(argv)
     try:
-        written = Path(a.out) / f".{Path(a.file).stem}.organicpart.json"  # what this file made last time
+        source = hashlib.sha256(str(Path(a.file).resolve()).encode()).hexdigest()[:12]
+        written = Path(a.out) / f".{Path(a.file).stem}-{source}.organicpart.json"  # what this file made last time
         _forget(written)
         path = Path(a.file).resolve(strict=True)
         sys.path.insert(0, str(path.parent))
