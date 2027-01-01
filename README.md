@@ -1,6 +1,6 @@
 # cadstack (working name)
 
-Python CAD tools for 3D-printed robots. So far: the foundation, `printcheck`, `designcheck` and the fit coupons.
+Python CAD tools for 3D-printed robots. So far: the foundation, `printcheck`, `designcheck` (with clash checks in motion) and the fit coupons.
 Contributions follow red-green TDD; see [CLAUDE.md](CLAUDE.md).
 Tested on Linux with Python 3.13. Lengths are millimetres; gaps are across the diameter.
 
