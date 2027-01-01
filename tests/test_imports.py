@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parent.parent
-PACKAGES = ("cadcore", "printcheck", "fits", "sketchsolve", "designcheck", "drawbrief", "robotexport", "looplink")
+PACKAGES = ("cadcore", "printcheck", "fits", "sketchsolve", "designcheck", "drawbrief", "robotexport", "looplink", "organicpart")
 
 
 def lint(extra_path=None):
