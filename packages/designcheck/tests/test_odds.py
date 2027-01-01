@@ -96,3 +96,11 @@ def test_failing_within_tolerance_is_left_to_the_odds_and_the_geometry_still_run
     d.measured("built", lambda p: -1, unit=mm, min=0 * mm)
     report = odds(d, samples=500, need=0.5)
     assert "D021" not in codes(report) and "D040" in codes(report)
+
+
+def test_shares_show_two_decimals_so_a_near_miss_does_not_read_as_the_target():
+    import re
+
+    report = odds(fit(), samples=5000, need=1.0)
+    for text in (report.checks[-1].name, report.diagnostics[-1].message):
+        assert re.search(r"\d+\.\d\d%", text)
