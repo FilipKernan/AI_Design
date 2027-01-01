@@ -10,5 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+      - if: runner.os == 'macOS'  # planegcs has no macOS wheel, so it builds from source
+        run: brew install eigen boost
       - run: uv sync --locked
       - run: uv run pytest

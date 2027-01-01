@@ -8,6 +8,7 @@ Tested on Linux with Python 3.13. Lengths are millimetres; gaps are across the d
 
 Install [uv](https://docs.astral.sh/uv/), then:
 
+    brew install eigen boost # macOS only, to build the sketch solver
     uv sync                  # core tools and tests
     uv sync --group full     # adds MuJoCo, pyMOTO, planegcs and the rest of the planned stack
     uv run pytest

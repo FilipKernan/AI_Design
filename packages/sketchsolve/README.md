@@ -3,6 +3,8 @@
 2D sketches defined by constraints. [PlaneGCS](https://github.com/spookylukey/planegcs), FreeCAD's solver (LGPL-2.1+),
 finds the shape, and build123d turns it into a face.
 
+**macOS:** planegcs has no ready-made build there, so run `brew install eigen boost` before `uv sync`.
+
 ```python
 from sketchsolve import Sketch
 
