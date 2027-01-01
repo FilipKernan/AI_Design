@@ -199,3 +199,44 @@ def test_feedback_loop_reaches_a_valid_robot(tmp_path):
         assert n == 1
         f.write_text(text)
     assert out["ok"] and 1 <= step <= 5
+
+
+def test_a_nan_measurement_does_not_pass():
+    d, a, b = simple()
+    d.measured("wall", lambda p: float("nan"), unit=mm, min=5 * mm, max=10 * mm)
+    r = d.check()
+    assert not r.ok and codes(r) == ["D042"]
+
+
+def test_couldnt_decide_is_not_a_pass(monkeypatch):
+    import z3
+
+    monkeypatch.setattr(z3.Solver, "check", lambda self, *a: z3.unknown)
+    d, a, b = simple()
+    r = d.check()
+    assert "D031" in codes(r) and not r.ok and "all checks passed" not in str(r)
+
+
+def divides(a):
+    d = Design("divides")
+    w = d.param("a", a * mm, min=5 * mm, max=20 * mm, step=1 * mm)
+    d.require((100 * mm * mm) / (w - 10 * mm) >= 20 * mm, "ratio")
+    return d
+
+
+def test_division_by_zero_is_a_diagnostic():
+    r = divides(10).check()
+    assert not r.ok and "D002" in codes(r)
+
+
+def test_suggesting_a_fix_skips_values_that_divide_by_zero():
+    r = divides(19).check()
+    assert codes(r) == ["D020"] and r.diagnostics[0].fixes
+
+
+def test_cli_reports_a_python_error_in_the_design_file_without_a_traceback(tmp_path):
+    f = tmp_path / "bad.py"
+    f.write_text("from designcheck import *\nd = Design('x')\nw = d.param('w', 5*mm, min=1*mm, max=9*mm)\nabs(w)\n")
+    r = run(f)
+    assert r.returncode == 2
+    assert "TypeError" in r.stderr and "Traceback" not in r.stderr
