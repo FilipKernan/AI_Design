@@ -13,6 +13,7 @@ members = [
     "looplink",
     "organicpart",
     "printcheck",
+    "printtune",
     "robotexport",
     "sketchsolve",
 ]
@@ -247,6 +248,7 @@ dependencies = [
     { name = "looplink" },
     { name = "organicpart" },
     { name = "printcheck", extra = ["cad", "mcp"] },
+    { name = "printtune" },
     { name = "robotexport" },
     { name = "sketchsolve" },
 ]
@@ -282,6 +284,7 @@ requires-dist = [
     { name = "looplink", editable = "packages/looplink" },
     { name = "organicpart", editable = "packages/organicpart" },
     { name = "printcheck", extras = ["cad", "mcp"], editable = "packages/printcheck" },
+    { name = "printtune", editable = "packages/printtune" },
     { name = "robotexport", editable = "packages/robotexport" },
     { name = "sketchsolve", editable = "packages/sketchsolve" },
 ]
@@ -1602,6 +1605,27 @@ requires-dist = [
     { name = "trimesh", specifier = ">=4.5" },
 ]
 provides-extras = ["cad", "mcp", "dev"]
+
+[[package]]
+name = "printtune"
+version = "0.1.0"
+source = { editable = "packages/printtune" }
+dependencies = [
+    { name = "cadcore" },
+    { name = "numpy" },
+    { name = "optuna" },
+    { name = "printcheck" },
+    { name = "trimesh" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "cadcore", editable = "packages/cadcore" },
+    { name = "numpy", specifier = ">=2" },
+    { name = "optuna", specifier = ">=4" },
+    { name = "printcheck", editable = "packages/printcheck" },
+    { name = "trimesh", specifier = ">=4.5" },
+]
 
 [[package]]
 name = "prompt-toolkit"

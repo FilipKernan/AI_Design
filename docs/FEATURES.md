@@ -21,7 +21,7 @@ Status: **Review** = code exists and is in a pull request. **Partial** = some of
 | 11 | `linkage`: flexing joints | Living hinges, flexing strips, strain limits, bend tests | To do |
 | 12 | `organicpart` (the spec's `hybrid`): organic bodies with exact holes | Mesh bodies, pads, empty spaces and cutters done. Still: distance-function bodies, 3MF, MCP, a printed 608 seat | Review |
 | 13 | `loadform` (the spec's `topopt`): topology optimization | Box spaces, load cases, pads, spaces and the overhang limit done. Still: weak layer bonds, stress limit, minimum wall, mesh spaces, MCP, 240,000 cells, a published-result comparison, a printed arm | Partial |
-| 14 | Print optimization loop | Optuna over parameters, orientation, infill (read from slicer G-code), walls | To do |
+| 14 | `printtune`: print optimization loop | Tunes parameters, orientation, infill and walls; reads the slicer's G-code. Still: strength or stiffness score, stress analysis of finalists, curved layers, simulation, `params.yaml`, MCP | Partial |
 | 15 | Non-planar (curved) top layers, used by the optimizer | First test whether PancakeSlicer runs without its web page; head-clearance check | To do |
 
 ## Needed by version 1, across features
@@ -35,7 +35,7 @@ Status: **Review** = code exists and is in a pull request. **Partial** = some of
 | Rolling robot checks: carried items, removable tool path, weight budgets, sensor views, magnetic hold, swappable sensors, owned-parts list | To do |
 | Assembly access (can a tool reach each screw), tolerance odds | To do |
 | Stress analysis (Gmsh + CalculiX), MuJoCo robustness tests | To do |
-| Before public release: contribution guide, package names (`cadcore`, `printcheck`, `designcheck`, `sketchsolve` are unclaimed on PyPI, as are `drawbrief`, `robotexport`, `looplink`, `organicpart` and `loadform`: reserve or rename), Windows and macOS tests | Partial |
+| Before public release: contribution guide, package names (`cadcore`, `printcheck`, `designcheck`, `sketchsolve` are unclaimed on PyPI, as are `drawbrief`, `robotexport`, `looplink`, `organicpart`, `loadform` and `printtune`: reserve or rename), Windows and macOS tests | Partial |
 
 ## Design rules and review follow-ups
 

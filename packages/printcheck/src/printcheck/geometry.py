@@ -180,6 +180,19 @@ def thickness(mesh: trimesh.Trimesh, samples_per_mm2: float = 0.5, max_samples: 
     return Thickness(middle, t, upright, float(np.sqrt(mesh.area / count)))
 
 
+def clear_spot(w: float, d: float, volume, excluded) -> tuple[float, float] | None:
+    """The lower-left corner at which a w by d rectangle lies on the bed clear of the excluded areas."""
+    x, y, _ = volume
+    eps = 1e-6
+    if w > x + eps or d > y + eps:
+        return None
+    # Try the middle first, then each bed corner.
+    for px, py in (((x - w) / 2, (y - d) / 2), (x - w, y - d), (0, y - d), (x - w, 0), (0, 0)):
+        if not any(px < b[2] - eps and px + w > b[0] + eps and py < b[3] - eps and py + d > b[1] + eps for b in excluded):
+            return float(px), float(py)
+    return None
+
+
 def bed_placement(mesh: trimesh.Trimesh, volume, excluded) -> tuple[bool, float | None, list[tuple[str, float]]]:
     """Return (fits, rotation about Z in deg, [(axis, excess mm)]) for the part's current way up."""
     x, y, z = volume
@@ -188,21 +201,11 @@ def bed_placement(mesh: trimesh.Trimesh, volume, excluded) -> tuple[bool, float 
     except Exception:
         outline = mesh.vertices[:, :2]
     eps = 1e-6
-
-    def fits(w, d):
-        if w > x + eps or d > y + eps:
-            return False
-        # The part's rectangle can go in any bed corner, so test each against the excluded areas.
-        for px, py in ((x - w, y - d), (0, y - d), (x - w, 0), (0, 0), ((x - w) / 2, (y - d) / 2)):
-            if not any(px < b[2] - eps and px + w > b[0] + eps and py < b[3] - eps and py + d > b[1] + eps for b in excluded):
-                return True
-        return False
-
     height_over = float(mesh.extents[2] - z)
     for angle in (0, 90, *range(1, 90), *range(91, 180)):
         a = np.radians(angle)
         w, d = np.ptp(outline @ np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]]), axis=0)
-        if fits(w, d):
+        if clear_spot(w, d, volume, excluded) is not None:
             return height_over <= eps, float(angle), [("Z", height_over)] if height_over > eps else []
     excess = [(n, float(e - v)) for n, e, v in zip("XYZ", mesh.extents, volume) if e - v > eps]
     return False, None, excess
