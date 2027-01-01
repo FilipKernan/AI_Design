@@ -146,3 +146,25 @@ def test_a_recipe_file_that_breaks_does_not_leave_its_old_mesh(tmp_path):  # H4
 def test_a_tolerance_too_small_to_mesh_is_refused():  # H5
     with pytest.raises(ValueError, match="tol"):
         Recipe("tiny", Sphere(10), tol=1e-9)
+
+
+def test_two_files_of_the_same_name_keep_each_others_meshes(tmp_path):  # H8
+    out = tmp_path / "out"
+    for side in ("left", "right"):
+        (tmp_path / side).mkdir()
+        (tmp_path / side / "part.py").write_text("import trimesh\nfrom organicpart.part import Recipe\n"
+                                                 f"part = Recipe('{side}', trimesh.creation.box((10, 10, 10)))\n")
+        assert main([str(tmp_path / side / "part.py"), "-o", str(out)]) == 0
+    assert (out / "left.stl").exists() and (out / "right.stl").exists()
+    (tmp_path / "left" / "part.py").write_text("this is not python")
+    assert main([str(tmp_path / "left" / "part.py"), "-o", str(out)]) == 2
+    assert not (out / "left.stl").exists() and (out / "right.stl").exists()
+
+
+@pytest.mark.parametrize("inside", [Box(30, 2, 2), Sphere(3)], ids=["a bar through it", "a ball inside it"])
+def test_a_solid_in_another_solids_cavity_is_kept(inside):  # H9
+    result = build(Recipe("c", Compound([Box(20, 20, 20) - Box(16, 16, 16), inside])))
+    if inside.volume < 200:  # the ball floats free, which is two pieces, not a silent loss
+        assert result.report.verdict == Verdict.FAIL and "2 pieces" in str(result.report)
+    else:  # the bar joins the walls: shell 3904 + bar 120 - the 16 they share
+        assert result.mesh.volume == pytest.approx(4008, rel=1e-6)
