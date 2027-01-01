@@ -14,6 +14,27 @@ from cadcore import report as shared
 from .expr import Constraint, DesignError, Expr, Span, caller, show
 
 TIMEOUT_MS = 5000
+# What to do about a finding that carries no more specific help.
+HOW_TO_FIX = {
+    "D001": "change one side so both are the same kind of quantity",
+    "D002": "rewrite the line shown so it has a value at every allowed setting",
+    "D010": "relax one of these requirements, or widen a parameter's range",
+    "D020": "change a parameter or relax the requirement",
+    "D021": "leave more margin, or tighten a tolerance",
+    "D022": "change the value to one inside its range, or widen the range",
+    "D030": "add the missing requirement, or narrow a parameter's range",
+    "D031": "simplify the formula or narrow the ranges, then run again",
+    "D040": "change the geometry or a parameter so the measurement is inside its limit",
+    "D041": "change the formula or the geometry until the two agree",
+    "D042": "change the code that builds or measures this part, using the error above",
+    "D050": "change the part as the print finding says",
+    "D060": "change the parts or narrow the joint's limits so they stay apart",
+    "D061": "check these pairs at more poses, or reduce the joints between them",
+    "D070": "change or remove one of the constraints named",
+    "D071": "change the sketch: dimension or constrain what can still move",
+    "D072": "change the rough sketch or a dimension so the outline keeps its shape",
+    "D073": "change the rough sketch to sit closer to the dimensions",
+}
 UNDECIDED = ("D002", "D031", "D042", "D073")  # not a pass, and not shown to fail either
 
 EXPLAIN = {
@@ -64,7 +85,7 @@ class Diagnostic:
                    shared.Verdict.FAIL)
         number = lambda key: self.data.get(key) if isinstance(self.data.get(key), (int, float)) else None
         at = f"{os.path.relpath(self.spans[0].file)}:{self.spans[0].line}" if self.spans else ""
-        fix = [*self.help, *(f.message for f in self.fixes)] or [EXPLAIN[self.code]]
+        fix = [*self.help, *(f.message for f in self.fixes)] or [self.data.get("fix") or HOW_TO_FIX[self.code]]
         return shared.Diagnostic(self.code, verdict, self.message, shared.Severity(self.level), number("value"),
                                  number("limit"), location=self.data.get("location"), method=method, source=at,
                                  fix="; ".join(fix))
@@ -419,7 +440,8 @@ class PrintCheck(GeometryCheck):
         report = check(self.part(SimpleNamespace(**env)), self.printer, self.filament, **self.options)
         return [Diagnostic("D050", d.severity.value, f"{self.name}: {d.message}", [self.span],
                            [] if d.location is None else ["at ({:.1f}, {:.1f}, {:.1f}) mm".format(*d.location)],
-                           data={"value": d.value, "limit": d.limit, "location": d.location, "verdict": d.verdict.value})
+                           data={"value": d.value, "limit": d.limit, "location": d.location, "verdict": d.verdict.value,
+                                 "fix": d.fix})
                 for d in report.to_report().diagnostics]
 
 
