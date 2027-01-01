@@ -18,10 +18,12 @@ def shape(p):
 
 
 def design(brief):
+    """The brief's design, checking each dimension of the part against the confirmed number."""
     d = build(brief)
-    for name, axis in (("width", "X"), ("depth", "Y"), ("thickness", "Z")):
-        d.measured(name, lambda p, axis=axis: getattr(shape(p).bounding_box().size, axis), unit=mm,
-                   equals=d[name], within=0.001 * mm)
+    size = {"width": "X", "depth": "Y", "thickness": "Z"}
+    for name, number in d.values().items():
+        d.measured(name, lambda p, axis=size[name]: getattr(shape(p).bounding_box().size, axis), unit=mm,
+                   equals=number * mm, within=0.001 * mm)
     return d
 
 
