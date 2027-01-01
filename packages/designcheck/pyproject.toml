@@ -15,10 +15,12 @@ dependencies = ["z3-solver>=4.13", "cadcore"]
 print = ["printcheck>=0.2"]
 clash = ["numpy>=2", "trimesh>=4.5", "python-fcl>=0.7", "manifold3d>=3", "embreex", "scipy"]
 sketch = ["sketchsolve"]
+mcp = ["mcp>=2,<3"]
 dev = ["pytest"]
 
 [project.scripts]
 designcheck = "designcheck.cli:main"
+designcheck-mcp = "designcheck.mcp_server:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/designcheck"]

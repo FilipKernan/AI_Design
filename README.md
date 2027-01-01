@@ -66,3 +66,7 @@ Print it as exported, motor plate down. The motor bolts to that flat outer face.
 | `parts/` | Parametric parts |
 | `calibration/` | Learned printer errors, created by `fits learn` |
 | `tests/` | Fit and motor mount tests. Each package also has its own `tests/` |
+
+## MCP
+
+`printcheck-mcp`, `designcheck-mcp` and `fits-mcp` give Claude and other LLM apps the same checks as the command line.

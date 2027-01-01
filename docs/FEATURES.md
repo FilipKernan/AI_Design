@@ -28,7 +28,7 @@ Status: **Review** = code exists and is in a pull request. **Partial** = some of
 
 | Feature | Status |
 |---------|--------|
-| Every check callable from Python, command line and MCP (`designcheck`, `fits`, clashes have no MCP tool) | Partial |
+| Every check callable from Python, command line and MCP (`printcheck`, `designcheck`, `fits` and clashes have MCP tools; the newer packages don't yet) | Partial |
 | Physics goes to calculators: tested formula library, every number has a source | To do |
 | Parameter sweep | To do |
 | Local model setup and a test set of about 20 parts | To do |

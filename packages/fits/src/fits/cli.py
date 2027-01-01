@@ -6,22 +6,10 @@ import json
 import sys
 
 from cadcore.profiles import ALIASES
-from cadcore.report import CheckRun, Diagnostic, Report, Verdict
 
-from .calibrate import learn
-from .coupon import load_config, printers, write_coupons
-from .sizing import FitError, drawn_size, fit_table, load_calibration
-
-
-def _report(command: str, err: Exception) -> Report:
-    """A refused fit is a fail. Anything else means the command couldn't run, which is unknown."""
-    if isinstance(err, FitError):
-        found = Diagnostic("F001", Verdict.FAIL, str(err), method="measured", source="calibration",
-                           fix="print and measure a coupon that covers this size, or choose a looser fit")
-    else:
-        found = Diagnostic("F002", Verdict.UNKNOWN, str(err), method="static", source="input",
-                           fix="correct the file or value named, then run the command again")
-    return Report(f"fits {command}", (CheckRun("fit", found.method, (found,)),))
+from .coupon import printers
+from .run import FAILURES, coupons, learned, refusal, sized
+from .sizing import fit_table
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -47,14 +35,13 @@ def main(argv: list[str] | None = None) -> int:
     a = p.parse_args(argv)
     try:
         if a.cmd == "coupon":
-            out = {"files": [str(f) for f in write_coupons(load_config(a.config), a.printer, a.filament, a.out)]}
+            out = coupons(a.printer, a.filament, a.config, a.out)
         elif a.cmd == "learn":
-            out = {"files": [str(f) for f in learn(a.sheets, a.out)]}
+            out = learned(a.sheets, a.out)
         else:
-            cal = load_calibration(a.printer, a.filament, a.calibration)
-            out = drawn_size(a.part, a.fit, a.kind, a.direction, cal).as_dict()
-    except (ValueError, OSError) as err:
-        report = _report(a.cmd, err)
+            out = sized(a.part, a.fit, a.printer, a.filament, a.kind, a.direction, a.calibration)
+    except FAILURES as err:
+        report = refusal(a.cmd, err)
         print(json.dumps({**report.to_dict(), "error": str(err)}), file=sys.stderr)
         return report.exit_code
     print(json.dumps(out, indent=2))

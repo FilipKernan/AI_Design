@@ -6,8 +6,12 @@ requires-python = ">=3.13,<3.14"
 license = "Apache-2.0"
 dependencies = ["build123d==0.13.0", "trimesh==5.2.6", "pyyaml>=6", "cadcore"]
 
+[project.optional-dependencies]
+mcp = ["mcp>=2,<3"]
+
 [project.scripts]
 fits = "fits.cli:main"
+fits-mcp = "fits.mcp_server:main"
 
 [build-system]
 requires = ["hatchling"]
