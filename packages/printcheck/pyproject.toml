@@ -9,7 +9,7 @@ description = "Printability checks for 3D-printed parts, with measured values an
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
-dependencies = ["numpy>=2", "scipy", "trimesh>=4.5", "embreex", "networkx", "pyyaml", "lxml"]
+dependencies = ["numpy>=2", "scipy", "trimesh>=4.5", "embreex", "networkx", "pyyaml", "lxml", "cadcore"]
 
 [project.optional-dependencies]
 cad = ["build123d>=0.13,<0.14"]

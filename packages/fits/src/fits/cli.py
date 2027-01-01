@@ -5,9 +5,23 @@ import argparse
 import json
 import sys
 
+from cadcore.profiles import ALIASES
+from cadcore.report import CheckRun, Diagnostic, Report, Verdict
+
 from .calibrate import learn
 from .coupon import load_config, printers, write_coupons
-from .sizing import drawn_size, fit_table, load_calibration
+from .sizing import FitError, drawn_size, fit_table, load_calibration
+
+
+def _report(command: str, err: Exception) -> Report:
+    """A refused fit is a fail. Anything else means the command couldn't run, which is unknown."""
+    if isinstance(err, FitError):
+        found = Diagnostic("F001", Verdict.FAIL, str(err), method="measured", source="calibration",
+                           fix="print and measure a coupon that covers this size, or choose a looser fit")
+    else:
+        found = Diagnostic("F002", Verdict.UNKNOWN, str(err), method="static", source="input",
+                           fix="correct the file or value named, then run the command again")
+    return Report(f"fits {command}", (CheckRun("fit", found.method, (found,)),))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -25,8 +39,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--kind", choices=["hole", "peg", "slot"], default="hole")
     s.add_argument("--direction", choices=["flat", "upright"], default="flat")
     s.add_argument("--calibration", default="calibration")
+    short = {full: name for name, full in ALIASES.items()}
     for q in (c, s):
-        q.add_argument("--printer", choices=list(printers()), required=True)
+        q.add_argument("--printer", choices=list(printers()), type=lambda n: short.get(n, n), required=True,
+                       help="short or full name, such as p1p or bambu_p1p")
         q.add_argument("--filament", default="petg")
     a = p.parse_args(argv)
     try:
@@ -38,8 +54,9 @@ def main(argv: list[str] | None = None) -> int:
             cal = load_calibration(a.printer, a.filament, a.calibration)
             out = drawn_size(a.part, a.fit, a.kind, a.direction, cal).as_dict()
     except (ValueError, OSError) as err:
-        print(json.dumps({"error": str(err)}), file=sys.stderr)
-        return 1
+        report = _report(a.cmd, err)
+        print(json.dumps({**report.to_dict(), "error": str(err)}), file=sys.stderr)
+        return report.exit_code
     print(json.dumps(out, indent=2))
     return 0
 

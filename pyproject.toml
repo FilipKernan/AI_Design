@@ -4,10 +4,15 @@ version = "0.1.0"
 description = "Python CAD stack for 3D-printed robots (working name)"
 requires-python = ">=3.13,<3.14"
 license = "Apache-2.0"
-dependencies = ["fits", "printcheck[cad,mcp]", "designcheck[print,clash,sketch]", "sketchsolve"]
+dependencies = ["fits", "printcheck[cad,mcp]", "designcheck[print,clash,sketch]", "sketchsolve", "cadcore"]
 
 [dependency-groups]
-dev = ["pytest>=8", "numpy", "matplotlib"]
+dev = [
+    "pytest>=8",
+    "numpy",
+    "matplotlib",
+    "import-linter>=2.18",
+]
 # Everything the spec has tested. Install with: uv sync --group full
 full = [
   "bd_warehouse==0.4.0",
@@ -33,7 +38,16 @@ fits = { workspace = true }
 printcheck = { workspace = true }
 designcheck = { workspace = true }
 sketchsolve = { workspace = true }
+cadcore = { workspace = true }
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "packages/printcheck/tests", "packages/designcheck/tests", "packages/sketchsolve/tests"]
+testpaths = ["tests", "packages/printcheck/tests", "packages/designcheck/tests", "packages/sketchsolve/tests", "packages/cadcore/tests"]
 pythonpath = ["."]
+
+[tool.importlinter]
+root_packages = ["cadcore", "printcheck", "fits", "sketchsolve", "designcheck"]
+
+[[tool.importlinter.contracts]]
+name = "designcheck may use the other packages; they stay independent; cadcore uses none of them"
+type = "layers"
+layers = ["designcheck", "printcheck | fits | sketchsolve", "cadcore"]

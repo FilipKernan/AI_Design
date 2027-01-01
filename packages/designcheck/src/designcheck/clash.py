@@ -13,6 +13,8 @@ from dataclasses import dataclass
 
 import numpy as np
 import trimesh
+from cadcore.joint import RotatingJoint
+from cadcore.mesh import sealed
 
 TOLERANCE = 0.01  # mm; a spare gap below this counts as a clash, which also bounds the step from below
 FINE_STEP = 0.25  # degrees between samples inside a clash, to find where it ends
@@ -25,41 +27,6 @@ def _not_negative(**values):
     for name, value in values.items():
         if not (math.isfinite(value) and value >= 0):
             raise ValueError(f"{name} is {value}; give a number of 0 or more")
-
-
-@dataclass(frozen=True)
-class RotatingJoint:
-    """Parts are given where they sit at 0 degrees, and so are `axis` and `origin`."""
-    name: str
-    parent: str
-    child: str
-    axis: tuple[float, float, float]
-    limits: tuple[float, float]
-    origin: tuple[float, float, float] = (0.0, 0.0, 0.0)
-    play: float = 0.0             # looseness of the shaft across its diameter, from a fit coupon
-    bearing_spacing: float = 0.0  # distance between the two supports
-
-    def __post_init__(self):
-        if self.limits[0] > self.limits[1]:
-            raise ValueError(f"joint {self.name!r} has limits {self.limits}; give the lower one first")
-        _not_negative(play=self.play)
-        if self.play and self.bearing_spacing <= 0:
-            raise ValueError(f"joint {self.name!r} has play, so it needs a bearing_spacing")
-
-    def wobble(self, reach: float) -> float:
-        return self.play * reach / self.bearing_spacing if self.play else 0.0
-
-    def extent(self, points: np.ndarray) -> float:
-        """Distance from the joint's origin, which belongs midway between its bearings, to the farthest point."""
-        return float(np.linalg.norm(np.asarray(points, float) - self.origin, axis=1).max())
-
-    def transform(self, angle: float) -> np.ndarray:
-        return trimesh.transformations.rotation_matrix(math.radians(angle), self.axis, self.origin)
-
-    def reach(self, mesh: trimesh.Trimesh) -> float:
-        """Distance from the axis to the farthest point of a part."""
-        axis = np.asarray(self.axis, float) / np.linalg.norm(self.axis)
-        return float(np.linalg.norm(np.cross(mesh.vertices - self.origin, axis), axis=1).max())
 
 
 @dataclass(frozen=True)
@@ -110,6 +77,7 @@ def _mesh(name: str, part) -> trimesh.Trimesh:
     if not isinstance(part, trimesh.Trimesh):
         vertices, faces = part.tessellate(0.01, 0.1)
         part = trimesh.Trimesh([tuple(v) for v in vertices], faces)
+    part = sealed(part)
     if not part.is_watertight:
         raise ValueError(f"part {name!r} is not watertight, so overlap can't be told apart from clearance")
     if not part.is_volume:
@@ -268,7 +236,7 @@ def _contact(a, b, meshes, chains, between) -> list[Clash]:
     if len(between) == 1:
         joint = between[0]
         low, high = joint.limits
-        travel = math.radians(high - low) * joint.reach(y)
+        travel = math.radians(high - low) * joint.reach(y.vertices)
         angles = np.linspace(low, high, max(2, math.ceil(travel / CONTACT_STEP) + 1))
         spans, open_ = [], None
         for angle in angles:
@@ -334,7 +302,7 @@ def check_clashes(parts: dict, joints: list[RotatingJoint], gap: float = 1.0, pr
                 clashes.append(Clash(x, y, distance, _point(point)))
         elif len(between) == 1:
             methods[a, b] = "conservative"
-            clashes += _sweep(x, fixed, y, meshes[y], between[0], need, between[0].reach(meshes[y]))
+            clashes += _sweep(x, fixed, y, meshes[y], between[0], need, between[0].reach(meshes[y].vertices))
         else:
             methods[a, b] = "sampled"
             clashes += _sample(x, fixed, y, meshes[y], chains[x], chains[y], between, need)

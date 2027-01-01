@@ -9,10 +9,10 @@ Checks a 3D-printed part before you slice it. Every problem comes with a measure
 Python 3.12 or newer. From this folder:
 
 ```bash
-pip install ".[cad,mcp]"   # cad: build123d and STEP files, mcp: LLM tools
+pip install ../cadcore ".[cad,mcp]"   # cad: build123d and STEP files, mcp: LLM tools
 ```
 
-`pip install .` alone handles STL, 3MF, OBJ and PLY files.
+`pip install ../cadcore .` alone handles STL, 3MF, OBJ and PLY files. `cadcore` is the shared package in this repo. It isn't on PyPI, so install it by path, as here.
 
 ## Use
 
@@ -32,7 +32,7 @@ printcheck bracket.stl -p bambu_p1p -f my_filament.yaml --nozzle 0.6 --json
 printcheck --list
 ```
 
-The command exits with 0 for no errors, 1 for errors and 2 for bad input.
+The command exits with 0 for pass, 1 for fail and 2 for unknown or bad input. `--json` is the [shared report](../cadcore/README.md) with the measurements beside it.
 
 **Slicing.** `--slice` (or `slice=True`) also runs [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer), if installed, for filament and support weight. For print time, export your profile from PrusaSlicer (File > Export > Export Config) and pass it:
 

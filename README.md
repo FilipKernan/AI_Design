@@ -31,7 +31,7 @@ Each feature is labelled with its nominal size and how much was added to it. Fil
     uv run fits learn out/p1p_petg_measurements.csv
     uv run fits size 21.98 --fit press --printer p1p --filament petg
 
-`size` takes the real part's measured size and returns the size to draw, with its source. It refuses when:
+`size` takes the real part's measured size and returns the size to draw, with its source. It refuses (exit 1; bad input exits 2) when:
 
 - repeat prints vary more than the fit allows
 - there are fewer than three repeats
@@ -53,6 +53,7 @@ Print it as exported, motor plate down. The motor bolts to that flat outer face.
 
 | Folder | Holds |
 | --- | --- |
+| `packages/cadcore/` | [Shared reports, joints, units and profiles](packages/cadcore/README.md) |
 | `packages/printcheck/` | [Is this part printable?](packages/printcheck/README.md) |
 | `packages/designcheck/` | [Does this design meet its requirements?](packages/designcheck/README.md) |
 | `packages/sketchsolve/` | [Sketches defined by constraints](packages/sketchsolve/README.md) |

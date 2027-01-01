@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
-from importlib.resources import files
 from pathlib import Path
 
 import yaml
+from cadcore.profiles import load_printer
 from build123d import (Align, Box, Compound, Cylinder, FontStyle, Location, Part, Rot, Text,
                        export_step, export_stl, extrude)
 
@@ -38,7 +38,13 @@ class CouponConfig:
 
 
 def printers() -> dict:
-    return yaml.safe_load(files("fits").joinpath("data/printers.yaml").read_text())
+    """The printers coupons can be made for, by short name."""
+    out = {}
+    for short in ("p1p", "mk3"):
+        p = load_printer(short)
+        corner = [max((a[i] for a in p.excluded_areas), default=0) for i in (2, 3)]
+        out[short] = {"name": p.name, "volume": list(p.build_volume), "nozzle": p.nozzle_diameter, "keep_out": corner}
+    return out
 
 
 def load_config(path: str | Path) -> CouponConfig:

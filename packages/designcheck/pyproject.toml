@@ -9,7 +9,7 @@ description = "Compiler-style errors for mechanical designs: units, requirements
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
-dependencies = ["z3-solver>=4.13"]
+dependencies = ["z3-solver>=4.13", "cadcore"]
 
 [project.optional-dependencies]
 print = ["printcheck>=0.2"]

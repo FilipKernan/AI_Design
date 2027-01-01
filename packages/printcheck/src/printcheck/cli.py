@@ -3,6 +3,8 @@ from __future__ import annotations
 import argparse
 import sys
 
+from cadcore.report import CheckRun, Diagnostic, Report, Verdict
+
 from .check import check
 from .profiles import available
 
@@ -29,11 +31,17 @@ def main(argv=None) -> int:
     try:
         report = check(a.part, a.printer, a.filament, nozzle_diameter=a.nozzle, layer_height=a.layer,
                        slice=a.slice or bool(a.slicer_config), infill=a.infill, slicer_config=a.slicer_config)
-    except (ValueError, TypeError, OSError, ImportError, RuntimeError) as e:
-        print(f"printcheck: {e}", file=sys.stderr)
-        return 2
+    except Exception as e:  # whatever broke, the answer is "couldn't run", not a traceback
+        if not a.json:
+            print(f"printcheck: {e}", file=sys.stderr)
+            return 2
+        failed = Diagnostic("P000", Verdict.UNKNOWN, str(e), method="static", source="input",
+                            fix="correct the file or setting named, then run the check again")
+        report = Report(a.part, (CheckRun("input", "static", (failed,)),))
+        print(report.to_json())
+        return report.exit_code
     print(report.to_json() if a.json else report)
-    return 0 if report.ok else 1
+    return report.to_report().exit_code
 
 
 if __name__ == "__main__":

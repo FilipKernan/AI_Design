@@ -302,3 +302,10 @@ def test_overlapping_faces_that_upset_the_distance_library_read_as_zero():
                      [0, 0, 0, 1]])
     distance, _ = _Fixed(base).gap(forearm, turn)
     assert distance == 0
+
+
+def test_a_rounded_part_can_be_checked_for_clashes():
+    from build123d import Box, Pos, Sphere, fillet
+
+    parts = {"ball": Sphere(10), "block": Pos(40, 0, 0) * fillet(Box(20, 20, 10).edges(), 2)}
+    assert check_clashes(parts, []).ok
