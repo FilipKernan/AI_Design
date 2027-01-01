@@ -60,7 +60,7 @@ class UrdfWriter(Writer):
             points = [np.asarray(c.origin, float) / 1000 + side * 0.01 * axis for side in (-1, 1)]
             local = lambda name: [[round(float(v), 12) + 0.0 for v in p - robot.origin(name)] for p in points]
             rows.append({"name": c.name, "type": "hinge", "link_a": c.link_a, "link_b": c.link_b,
-                         "axis": [float(v) for v in axis], "points_in_a": local(c.link_a),
+                         "axis": [float(v) for v in axis], "limits": [float(v) for v in c.limits], "points_in_a": local(c.link_a),
                          "points_in_b": local(c.link_b)})
         return yaml.safe_dump({"loops": rows}, sort_keys=False)
 
@@ -77,7 +77,7 @@ class UrdfWriter(Writer):
             for tag in ("visual", "collision"):
                 shown = _sub(element, tag)
                 _sub(shown, "origin", xyz=_n(-robot.origin(link.name)), rpy="0 0 0")
-                _sub(_sub(shown, "geometry"), "mesh", filename=f"meshes/{link.name}.stl")
+                _sub(_sub(shown, "geometry"), "mesh", filename=f"meshes/{robot.name}/{link.name}.stl")
         for _, joint in robot.tree[1:]:
             element = _sub(root, "joint", name=joint.name, type="revolute")
             _sub(element, "parent", link=joint.parent)
@@ -95,7 +95,7 @@ class MjcfWriter(Writer):
 
     def write(self, robot):
         root = ET.Element("mujoco", model=robot.name)
-        _sub(root, "compiler", angle="radian", meshdir="meshes")
+        _sub(root, "compiler", angle="radian", meshdir=f"meshes/{robot.name}")
         asset = _sub(root, "asset")
         bodies = {}
         world = _sub(root, "worldbody")
@@ -147,7 +147,7 @@ class SdfWriter(Writer):
             for tag in ("visual", "collision"):
                 shown = _sub(element, tag, name=f"{link.name}_{tag}")
                 _sub(shown, "pose", _n([*(-robot.origin(link.name)), 0, 0, 0]))
-                _sub(_sub(_sub(shown, "geometry"), "mesh"), "uri", f"meshes/{link.name}.stl")
+                _sub(_sub(_sub(shown, "geometry"), "mesh"), "uri", f"meshes/{robot.name}/{link.name}.stl")
         hinges = [(j.name, j.parent, j.child, np.asarray(j.origin, float) / 1000, j) for _, j in robot.tree[1:]]
         hinges += [(c.name, c.link_a, c.link_b, np.asarray(c.origin, float) / 1000, c) for c in robot.closures]
         for name, parent, child, at, joint in hinges:
