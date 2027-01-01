@@ -1,10 +1,11 @@
 """Clashes in motion. Angles are degrees, lengths mm."""
 import math
 
+import numpy as np
 import pytest
 import trimesh
 
-from designcheck.clash import RotatingJoint, check_clashes
+from designcheck.clash import _Fixed, RotatingJoint, check_clashes
 
 
 def box(x, y, z):
@@ -289,3 +290,15 @@ def test_an_inside_out_part_is_named():
 def test_real_overlaps_between_touching_parts_are_still_found(other):
     parts = {"base": box((0, 10), (0, 10), (0, 10)), "other": other}
     assert not check_clashes(parts, [], touching=[("base", "other")]).ok
+
+
+def test_overlapping_faces_that_upset_the_distance_library_read_as_zero():
+    """FCL aborts the whole process if asked for the distance between these two overlapping boxes."""
+    base = box((-5, 5), (-5, 5), (0, 8))
+    forearm = box((62, 120), (-2, 2), (4, 8))
+    turn = np.array([[-2.33486982e-16, 1, 0, 2.06705571e-14],
+                     [-1, -2.33486982e-16, 0, 120],
+                     [0, 0, 1, 0],
+                     [0, 0, 0, 1]])
+    distance, _ = _Fixed(base).gap(forearm, turn)
+    assert distance == 0
