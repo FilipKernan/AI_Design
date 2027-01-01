@@ -113,3 +113,15 @@ def test_a_strip_must_name_a_joint_that_exists():
         check_flexures(parallel_lift(), {"a": (-20, 20)}, {"z": strip()})
     with pytest.raises(ValueError, match="at least one strip"):
         check_flexures(parallel_lift(), {"a": (-20, 20)}, {})
+
+
+def test_a_range_through_a_lock_up_is_left_undecided():
+    report = check_flexures(parallel_lift(), {"a": (-100, 100)}, {"a": strip(thickness=0.4, length=200)})
+    assert report.verdict == Verdict.UNKNOWN and "F006" in codes(report)
+
+
+def test_one_strip_that_cannot_be_solved_hides_no_other_failure():
+    strips = {"a": strip(thickness=0.4, length=80), "b": strip(length=10)}
+    report = check_flexures(parallel_lift(), {"a": (0, 180)}, strips)
+    assert {(d.code, d.source) for d in report.diagnostics} >= {("F001", "b"), ("F007", "a")}
+    assert "C001" not in codes(report) and report.verdict == Verdict.FAIL
