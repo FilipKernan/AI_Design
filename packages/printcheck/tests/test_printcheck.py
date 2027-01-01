@@ -267,3 +267,19 @@ def test_3mf_reader_is_installed_with_the_package():
     from importlib.metadata import requires
 
     assert any(line.startswith("lxml") and "extra" not in line for line in requires("printcheck"))
+
+
+def test_one_inside_out_body_among_good_ones_is_an_error():
+    good = trimesh.creation.box((20, 20, 20))
+    bad = trimesh.creation.box((0.2, 10, 10))
+    bad.apply_translation((30, 0, 0))
+    bad.invert()
+    r = check(trimesh.util.concatenate([good, bad]), P1P, "pla")
+    assert "mesh" in kinds(r, "error")
+
+
+def test_a_hollow_part_is_not_called_inside_out():
+    inner = trimesh.creation.box((14, 14, 14))
+    inner.invert()
+    r = check(trimesh.util.concatenate([trimesh.creation.box((20, 20, 20)), inner]), P1P, "pla")
+    assert "mesh" not in kinds(r, "error")
