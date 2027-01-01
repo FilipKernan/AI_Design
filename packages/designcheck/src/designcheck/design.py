@@ -27,6 +27,9 @@ EXPLAIN = {
     "D042": "Building or measuring the geometry raised an exception.",
     "D050": "printcheck found a printing problem.",
     "D060": "Two parts hit each other, or come closer than the required gap, somewhere in their motion.",
+    "D070": "Sketch constraints clash, so no shape satisfies them all.",
+    "D071": "The sketch can still move: it needs more dimensions or constraints.",
+    "D072": "The sketch solves, but flipped or with an outline that crosses itself.",
 }
 
 
@@ -151,6 +154,10 @@ class Design:
     def moves(self, name: str, assembly, **options) -> None:
         """Check for clashes in motion. assembly(p) returns (parts, joints); options go to check_clashes."""
         self._measures.append(("moves", name, assembly, options, caller()))
+
+    def sketch(self, name: str, sketch, params=None) -> None:
+        """Check a sketchsolve sketch. params(p) returns the values for its named dimensions."""
+        self._measures.append(("sketch", name, sketch, params, caller()))
 
     @staticmethod
     def _need_limit(x) -> None:
@@ -307,7 +314,7 @@ class Design:
                 if kind == "measure":
                     found += self._run_measure(name, fn, rest, span, env, p)
                 else:
-                    run = _run_print if kind == "print" else _run_moves
+                    run = {"print": _run_print, "moves": _run_moves, "sketch": _run_sketch}[kind]
                     found += run(name, fn, rest, span, p)
             except Exception as e:
                 found.append(Diagnostic("D042", "error", f"{name}: {type(e).__name__}: {e}", [span]))
@@ -347,6 +354,16 @@ def _run_moves(name, assembly, rest, span, p) -> list[Diagnostic]:
     (options,) = rest
     report = check_clashes(*assembly(p), **options)
     return [Diagnostic("D060", "error", f"{name}: {c}", [span], data=asdict(c)) for c in report.clashes]
+
+
+def _run_sketch(name, sketch, rest, span, p) -> list[Diagnostic]:
+    (params,) = rest
+    result = sketch.solve(**(params(p) if params else {}))
+    if result.ok:
+        return []
+    code = "D070" if result.conflicts else "D071" if result.dof else "D072"
+    return [Diagnostic(code, "error", f"{name}: {result}", [span],
+                       data={"conflicts": result.conflicts, "loose": result.loose, "dof": result.dof})]
 
 
 def _exact(x: float):
