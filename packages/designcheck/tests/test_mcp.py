@@ -67,3 +67,43 @@ def test_mcp_moves_the_joints(tmp_path):
 def test_bad_clash_input_is_unknown_and_says_how_to_fix_it(tmp_path, change):
     out = call("check_clashes", **{"parts": boxes(tmp_path, 30), **change})
     assert out["verdict"] == "unknown" and out["diagnostics"][0]["fix"]
+
+
+def importing(folder, width):
+    folder.mkdir(exist_ok=True)
+    (folder / "params.py").write_text(f"W = {width}\n")
+    design = folder / "plate.py"
+    design.write_text("from params import W\n" + DESIGN.format(least=10).replace("10 * mm, min", "W * mm, min"))
+    return str(design)
+
+
+def test_an_edit_to_an_imported_module_is_seen(tmp_path):
+    assert call("check_design", file_path=importing(tmp_path / "a", 20))["verdict"] == "pass"
+    assert call("check_design", file_path=importing(tmp_path / "a", 5))["verdict"] == "fail"
+
+
+def test_each_design_imports_the_modules_beside_it(tmp_path):
+    assert call("check_design", file_path=importing(tmp_path / "a", 20))["verdict"] == "pass"
+    assert call("check_design", file_path=importing(tmp_path / "b", 5))["verdict"] == "fail"
+
+
+@pytest.mark.parametrize("status", [0, 3])
+def test_a_design_that_exits_is_unknown_and_the_server_carries_on(tmp_path, capsys, status):
+    f = tmp_path / "quits.py"
+    f.write_text(f"import sys\nsys.exit({status})\n")
+    out = call("check_design", file_path=str(f))
+    assert out["verdict"] == "unknown" and out["diagnostics"][0]["fix"]
+    assert main([str(f)]) == 2
+
+
+def test_a_design_that_kills_its_process_is_unknown(tmp_path):
+    f = tmp_path / "dies.py"
+    f.write_text("import os\nos._exit(0)\n")
+    assert call("check_design", file_path=str(f))["verdict"] == "unknown"
+
+
+def test_what_a_design_prints_stays_out_of_the_servers_output(tmp_path, capfd):
+    f = tmp_path / "chatty.py"
+    f.write_text("print('building')\n" + DESIGN.format(least=5))
+    assert call("check_design", file_path=str(f))["verdict"] == "pass"
+    assert capfd.readouterr().out == ""
