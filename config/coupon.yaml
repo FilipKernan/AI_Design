@@ -1,0 +1,19 @@
+# Sizes to test, in mm. Edit this file to match the parts you own, then run:
+#   uv run fits coupon --printer p1p --filament petg
+#
+# kind:  hole (your part goes in), peg (goes into your part) or slot
+# size:  nominal width or diameter
+# test_with: the real part to try in it. Only a label.
+offsets: [-0.1, 0.0, 0.1, 0.2, 0.3, 0.4]     # drawn size minus nominal size
+thickness: 5                                  # plate thickness and peg height
+features:
+  - {kind: hole, size: 3,  test_with: M3 screw}
+  - {kind: hole, size: 5,  test_with: 5 mm shaft}
+  - {kind: hole, size: 10, test_with: 10 mm shaft}
+  - {kind: hole, size: 22, test_with: 608 bearing outer ring}
+  - {kind: peg,  size: 5,  test_with: 5 mm bore}
+  - {kind: peg,  size: 10, test_with: 10 mm bore}
+  - {kind: peg,  size: 22, test_with: 22 mm bore}
+  # Slots are off by default to save plastic. Uncomment the sizes you need.
+  # - {kind: slot, size: 5}
+  # - {kind: slot, size: 10}

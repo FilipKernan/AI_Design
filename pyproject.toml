@@ -1,0 +1,36 @@
+[project]
+name = "cadstack"
+version = "0.1.0"
+description = "Python CAD stack for 3D-printed robots (working name)"
+requires-python = ">=3.13,<3.14"
+license = "Apache-2.0"
+dependencies = ["fits"]
+
+[dependency-groups]
+dev = ["pytest>=8", "numpy"]
+# Everything the spec has tested. Install with: uv sync --group full
+full = [
+  "bd_warehouse==0.4.0",
+  "py_gearworks==0.0.26",
+  "build123d-mcp==0.3.94",
+  "manifold3d==4.0.0",
+  "mujoco==4.2.0",
+  "optuna==5.1.0",
+  "ocp-vscode==4.4.0",
+  "pyMOTO==2.0.3",
+  "planegcs==0.9.6",
+  "scipy==1.18.1",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+fits = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
