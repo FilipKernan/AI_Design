@@ -28,15 +28,16 @@ def read(text: str) -> Use:
         raise ValueError("the G-code has no filament total from the slicer to compare with")
     area = math.pi * float(diameter.split(",")[0]) ** 2 / 4  # mm2
     lengths: dict[str, float] = {}
-    kind, relative, position, pulled_back = "Other", False, 0.0, 0.0
+    kind, relative, position, pulled_back, orca = "Other", False, 0.0, 0.0, False
     for line in text.splitlines():
-        if line.startswith(";TYPE:"):
-            kind = line[6:].strip()
+        if line.startswith((";TYPE:", "; FEATURE:")):  # PrusaSlicer, and the Orca family
+            kind = line.split(":", 1)[1].strip()
+            orca = orca or line.startswith("; FEATURE:")
             continue
         code = line.split(";", 1)[0].split()
         if not code:
             continue
-        e = next((float(word[1:]) for word in code[1:] if word[0] == "E"), None)
+        e = next((float(word[1:]) for word in code[1:] if word[0] == "E" and len(word) > 1), None)  # "G28 E" names an axis
         if code[0] in ("M82", "M83"):
             relative = code[0] == "M83"
         elif code[0] == "G92" and e is not None:
@@ -50,6 +51,8 @@ def read(text: str) -> Use:
             undone = min(moved, pulled_back)  # pushing a retraction back lays nothing down
             pulled_back -= undone
             lengths[kind] = lengths.get(kind, 0.0) + moved - undone
+    if orca:  # the printer's own start code (purge lines) isn't part of the slicer's total
+        lengths.pop("Custom", None)
     days_to_minutes = {"d": 1440, "h": 60, "m": 1, "s": 1 / 60}
     time = _comment(text, "estimated printing time (normal mode)")
     minutes = time and sum(int(n) * days_to_minutes[u] for n, u in re.findall(r"(\d+)([dhms])", time))

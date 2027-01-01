@@ -11,6 +11,7 @@ from pathlib import Path
 from cadcore.outputs import Outputs
 from cadcore.report import CheckRun, Diagnostic, Report, Verdict, worst
 
+from .pancake import PancakeSlicer
 from .slicer import PrusaSlicer
 from .tune import Tune, tune
 
@@ -33,7 +34,10 @@ def main(argv: list[str] | None = None) -> int:
         names = [s.name.casefold() for s in studies]
         if len(set(names)) != len(names):
             raise ValueError("two studies share a name, so one would overwrite the other")
-        results = [tune(s, PrusaSlicer(printer=s.printer, filament=s.filament, config=a.config)) for s in studies]
+        if a.config and any(s.curved for s in studies):
+            raise ValueError("--config is a PrusaSlicer file; curved studies are sliced by PancakeSlicer")
+        results = [tune(s, PancakeSlicer(printer=s.printer, filament=s.filament) if s.curved else
+                        PrusaSlicer(printer=s.printer, filament=s.filament, config=a.config)) for s in studies]
         made = []
         for study, result in zip(studies, results):
             if result.report.verdict != Verdict.PASS:
@@ -45,6 +49,10 @@ def main(argv: list[str] | None = None) -> int:
                       "minutes": best.use.minutes if a.config else None,
                       "cm3_by_type": {k: round(v, 3) for k, v in best.use.by_type.items()},
                       "turn": [[round(float(v), 6) for v in row] for row in best.matrix[:3, :3]]}
+            if best.gcode:
+                (Path(a.out) / f"{study.name}.gcode").write_text(best.gcode, encoding="utf-8")
+                chosen["top"] = asdict(best.top)
+                made.append(f"{study.name}.gcode")
             (Path(a.out) / f"{study.name}.settings.json").write_text(json.dumps(chosen, indent=2), encoding="utf-8")
             made += [f"{study.name}.stl", f"{study.name}.settings.json"]
         outputs.record(made)

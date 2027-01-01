@@ -93,13 +93,28 @@ def pancake():
     return slicer
 
 
+def on_the_bed(name):
+    mesh = trimesh.load(DOMES / name)
+    mesh.apply_translation((128, 128, 0))
+    return mesh
+
+
 def test_pancake_follows_a_gentle_dome_and_refuses_a_steep_one(pancake):
     settings = Settings("grid", 15, 2)
-    mesh = trimesh.load(DOMES / "dome1.5.stl")
+    mesh = on_the_bed("dome1.5.stl")
     flat, curved = pancake.tops(mesh, settings, False), pancake.tops(mesh, settings, True)
     assert curved.curved_mm2 > 1000 and curved.hits == 0 and curved.checked and curved.rms_mm < 0.5 * flat.rms_mm
     for sliced in (flat, curved):
         use = read(sliced.gcode)
         assert use.total == pytest.approx(use.claimed, rel=0.02)
-    steep = pancake.tops(trimesh.load(DOMES / "dome6.stl"), settings, True)
+    steep = pancake.tops(on_the_bed("dome6.stl"), settings, True)
     assert steep.unreachable or steep.curved_mm2 == 0
+
+
+def test_a_whole_study_curves_a_gentle_cover(pancake):
+    result = tune(study(mesh=on_the_bed("dome1.5.stl"), trials=2), pancake)
+    assert result.best.top.curved, result.best.top.why
+
+
+def test_a_machine_command_with_a_bare_axis_letter_is_not_a_number():
+    assert read("M17 E Z\nG28 E\n" + gcode(2)).total == pytest.approx(2, rel=1e-4)

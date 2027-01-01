@@ -40,8 +40,23 @@ plate = Tune("plate", part=lambda t: Box(40, 20, t), params={"t": (3, 8)},
 | `M003` | the slicer failed on some or all candidates |
 | `M004` | your part function failed for some or all values |
 | `M005` | the shape isn't watertight |
+| `M006` | warning: curved tops weren't used, and why |
+| `M007` | warning: curved tops are used; they are experimental |
+
+## Curved top layers (Bambu P1P only)
+
+Set `curved=True`. Everything is then sliced by [PancakeSlicer](https://github.com/ZimengXiong/PancakeSlicer)
+(AGPL-3.0), which runs in its own container with no network. Install Docker, then:
+
+    docker pull ghcr.io/zimengxiong/pancakeslicer@sha256:6908b52b274282f8dc02c6f6328c68b226ab2d2965c51268a4423ba3b679e37d
+
+The lightest candidate is sliced flat and curved. Curved is used only if its top surface error is at least 20%
+lower, it takes no more than 5% more plastic, the head check ran and found no hit. You get `<name>.gcode`.
+
+**The head model is an estimate and not calibrated on your printer, and nothing here has been printed.**
+Check the G-code preview and stay with the print.
 
 ## Not built yet
 
-Stiffness from the infill paths, stress analysis of finalists, curved top layers, simulation scores,
-reading `params.yaml`, and MCP.
+Stiffness from the infill paths, stress analysis of finalists, keeping chosen faces (seats, pads, seams) flat
+on a part with curved tops, simulation scores, reading `params.yaml`, and MCP.
