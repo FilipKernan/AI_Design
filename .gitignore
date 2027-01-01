@@ -6,3 +6,4 @@ out/
 mcmaster-cache/
 .pytest_cache/
 dist/
+MUJOCO_LOG.TXT

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import trimesh
-from cadcore.joint import RotatingJoint
+from cadcore.joint import Closure, RotatingJoint
 from cadcore.mesh import sealed
 
 
@@ -69,27 +69,6 @@ def mass_properties(link: Link) -> tuple[float, np.ndarray, np.ndarray]:
     scale = 1.0 if link.measured_mass is None else link.measured_mass / grams
     kg_per_mm3 = link.density * 1e-6 * scale
     return grams * scale / 1000, centre / 1000, inertia * kg_per_mm3 * 1e-6
-
-
-@dataclass(frozen=True)
-class Closure:
-    """A hinge that closes a loop, which a tree of joints can't hold."""
-    name: str
-    link_a: str
-    link_b: str
-    origin: tuple[float, float, float]  # mm
-    axis: tuple[float, float, float]
-    limits: tuple[float, float] = (-180.0, 180.0)  # degrees
-
-    def __post_init__(self):
-        _name(self.name)
-        numbers = (*self.origin, *self.axis, *self.limits)
-        if not all(map(math.isfinite, numbers)) or not np.linalg.norm(self.axis):
-            raise ValueError(f"closure {self.name!r} needs finite numbers and an axis with a direction")
-        if self.limits[0] > self.limits[1]:
-            raise ValueError(f"closure {self.name!r} has limits {self.limits}; give the lower one first")
-        if self.link_a == self.link_b:
-            raise ValueError(f"closure {self.name!r} joins {self.link_a!r} to itself")
 
 
 @dataclass(frozen=True)

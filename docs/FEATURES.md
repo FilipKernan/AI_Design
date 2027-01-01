@@ -17,7 +17,7 @@ Status: **Review** = code exists and is in a pull request. **Partial** = some of
 | 7 | `sketchsolve`: sketch constraints | Ellipses and splines. Lines, arcs, circles, conflicts and flips are done | Review |
 | 8 | `drawbrief` (the spec's `intake`): drawings + short description to a design | The brief, confirm and parameters are done. Still: reading the images, render-and-compare, holes and joints as features, angles, MCP, gate on a sketched bracket | Partial |
 | 9 | `robotexport`: MJCF, URDF, SDF | Done and tested in MuJoCo, loops included. Still: open in RViz and Gazebo; sliding joints; MCP. `sw2robot` was tried: no SDF | Review |
-| 10 | `linkage`: closed loops | Flat one-loop and multi-loop, 3D, multi-motor, geared | To do |
+| 10 | `looplink` (the spec's `linkage`): closed loops | Hinged loops solve and are checked (flat one-loop and several, two motors). Still: sliding and ball joints, gears, link-length fitting, loop clash and play, a 3D loop example, the printed four-bar | Partial |
 | 11 | `linkage`: flexing joints | Living hinges, flexing strips, strain limits, bend tests | To do |
 | 12 | `hybrid`: organic bodies with exact holes | Keep-in, keep-out, cutters | To do |
 | 13 | `topopt`: topology optimization | Overhang limit, weak layer bonds, speed at 240,000 cells | To do |
@@ -35,7 +35,7 @@ Status: **Review** = code exists and is in a pull request. **Partial** = some of
 | Rolling robot checks: carried items, removable tool path, weight budgets, sensor views, magnetic hold, swappable sensors, owned-parts list | To do |
 | Assembly access (can a tool reach each screw), tolerance odds | To do |
 | Stress analysis (Gmsh + CalculiX), MuJoCo robustness tests | To do |
-| Before public release: contribution guide, package names (`cadcore`, `printcheck`, `designcheck`, `sketchsolve` are unclaimed on PyPI, as are `drawbrief` and `robotexport`: reserve or rename), Windows and macOS tests | Partial |
+| Before public release: contribution guide, package names (`cadcore`, `printcheck`, `designcheck`, `sketchsolve` are unclaimed on PyPI, as are `drawbrief`, `robotexport` and `looplink`: reserve or rename), Windows and macOS tests | Partial |
 
 ## Design rules and review follow-ups
 
