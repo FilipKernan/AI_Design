@@ -12,6 +12,7 @@ members = [
     "harnesscheck",
     "loadform",
     "looplink",
+    "modecheck",
     "organicpart",
     "printcheck",
     "printtune",
@@ -248,6 +249,7 @@ dependencies = [
     { name = "harnesscheck", extra = ["mcp"] },
     { name = "loadform" },
     { name = "looplink" },
+    { name = "modecheck", extra = ["mcp"] },
     { name = "organicpart" },
     { name = "printcheck", extra = ["cad", "mcp"] },
     { name = "printtune" },
@@ -285,6 +287,7 @@ requires-dist = [
     { name = "harnesscheck", extras = ["mcp"], editable = "packages/harnesscheck" },
     { name = "loadform", editable = "packages/loadform" },
     { name = "looplink", editable = "packages/looplink" },
+    { name = "modecheck", extras = ["mcp"], editable = "packages/modecheck" },
     { name = "organicpart", editable = "packages/organicpart" },
     { name = "printcheck", extras = ["cad", "mcp"], editable = "packages/printcheck" },
     { name = "printtune", editable = "packages/printtune" },
@@ -1256,6 +1259,30 @@ sdist = { url = "https://files.pythonhosted.org/packages/d6/54/cfe61301667036ec9
 wheels = [
     { url = "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl", hash = "sha256:84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8", size = 9979, upload-time = "2022-08-14T12:40:09.779Z" },
 ]
+
+[[package]]
+name = "modecheck"
+version = "0.1.0"
+source = { editable = "packages/modecheck" }
+dependencies = [
+    { name = "cadcore" },
+    { name = "numpy" },
+    { name = "trimesh" },
+]
+
+[package.optional-dependencies]
+mcp = [
+    { name = "mcp" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "cadcore", editable = "packages/cadcore" },
+    { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2,<3" },
+    { name = "numpy", specifier = ">=2" },
+    { name = "trimesh", specifier = ">=4.5" },
+]
+provides-extras = ["mcp"]
 
 [[package]]
 name = "mpmath"

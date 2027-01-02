@@ -35,7 +35,14 @@ Status: **Review** = code exists and is in a pull request. **Partial** = some of
 | Rolling robot checks: carried items, removable tool path, weight budgets, sensor views, magnetic hold, swappable sensors, owned-parts list | To do |
 | Assembly access (can a tool reach each screw), tolerance odds (`designcheck --odds`). Straight keys and straight insertion paths done | Review |
 | Stress analysis (Gmsh + CalculiX), MuJoCo robustness tests | To do |
-| Before public release: contribution guide, package names (`cadcore`, `printcheck`, `designcheck`, `sketchsolve` are unclaimed on PyPI, as are `drawbrief`, `robotexport`, `looplink`, `organicpart`, `loadform` and `printtune`: reserve or rename), Windows and macOS tests | Partial |
+| Before public release: contribution guide, package names (`cadcore`, `printcheck`, `designcheck`, `sketchsolve` are unclaimed on PyPI, as are `drawbrief`, `robotexport`, `looplink`, `organicpart`, `loadform`, `printtune` and `modecheck`: reserve or rename), Windows and macOS tests | Partial |
+
+## Added after version 1 planning
+
+| Feature | Status |
+|---------|--------|
+| Vibration analysis (`modecheck`): natural frequencies and motor resonance. Still: assemblies, response size, printed-layer stiffness, a measured part | Partial |
+| Wiring (`harnesscheck`): current, voltage drop, fuses, wires across joints, checked against ngspice. Still: wire-to-part clashes, loop joints, wire mass in robot export, a measured robot | Partial |
 
 ## Design rules and review follow-ups
 

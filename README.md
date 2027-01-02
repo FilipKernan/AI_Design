@@ -70,3 +70,7 @@ Print it as exported, motor plate down. The motor bolts to that flat outer face.
 ## MCP
 
 `printcheck-mcp`, `designcheck-mcp` and `fits-mcp` give Claude and other LLM apps the same checks as the command line.
+
+## Vibration
+
+`modecheck` finds a part's natural frequencies and warns when a motor would drive one. It needs Gmsh and CalculiX.
