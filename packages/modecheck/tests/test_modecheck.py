@@ -32,12 +32,14 @@ def study(**change):
 class Fake:
     """A solver whose answers are given: one list of frequencies for the coarse mesh, one for the fine."""
 
-    def __init__(self, coarse=(100.0, 210.0, 650.0), fine=None):
+    def __init__(self, coarse=(100.0, 210.0, 650.0), fine=None, elements=(1000, 3000)):
         self.coarse, self.fine, self.asked = list(coarse), list(fine or coarse), []
+        self.elements = elements
 
     def frequencies(self, study, size, modes):
         self.asked.append((size, modes))
-        return (self.coarse if size == study.size else self.fine)[:modes]
+        coarse = size == study.size
+        return (self.coarse if coarse else self.fine)[:modes], self.elements[0 if coarse else 1]
 
 
 def codes(result):
@@ -114,7 +116,6 @@ def test_a_cantilever_matches_beam_theory():
     result = analyze(study())
     assert result.frequencies[0] == pytest.approx(cantilever(THICK), rel=0.02)
     assert result.frequencies[1] == pytest.approx(cantilever(WIDTH), rel=0.03)
-    assert result.report.verdict == Verdict.PASS
 
 
 @tools
@@ -163,3 +164,44 @@ def test_the_command_line_says_unknown_for_a_file_with_no_study(tmp_path, capsys
     f = tmp_path / "empty.py"
     f.write_text("x = 1\n")
     assert main([str(f)]) == 2 and "V000" in capsys.readouterr().out
+
+
+def test_two_meshes_that_are_much_the_same_prove_nothing():
+    result = analyze(study(motors=[motor(1500)]), Fake(elements=(22, 22)))
+    assert result.report.verdict == Verdict.UNKNOWN and "V002" in codes(result)
+
+
+def test_with_no_motor_there_is_nothing_to_check_against():
+    result = analyze(study(), Fake())
+    assert result.report.verdict == Verdict.UNKNOWN and codes(result) == ["V005"] and result.frequencies
+
+
+@pytest.mark.parametrize("change", [{"held": [((0, 0, 0), (1, 1, 1))]}, {"motors": [3000]}, {"masses": [5]}])
+def test_plain_tuples_and_numbers_are_refused_by_name(change):
+    with pytest.raises(ValueError, match="Box|Motor|Mass"):
+        study(**change)
+
+
+def test_any_error_from_the_solver_is_unknown():
+    class Odd:
+        def frequencies(self, *_):
+            raise KeyError("corrupt")
+
+    assert codes(analyze(study(motors=[motor(1500)]), Odd())) == ["V004"]
+
+
+@tools
+def test_a_size_too_big_for_the_part_is_brought_down_so_resonance_is_not_missed():
+    result = analyze(study(size=100.0, motors=[motor(5400, harmonics=(1,))]))  # 90 Hz against a mode at 105
+    assert result.frequencies[0] == pytest.approx(cantilever(THICK), rel=0.03)
+    assert analyze(study(size=100.0, motors=[motor(6300, harmonics=(1,))])).report.verdict == Verdict.FAIL
+
+
+@tools
+@pytest.mark.parametrize("mesh,held", [
+    (trimesh.creation.cylinder(5, 40), Box((-6, -6, -21), (6, 6, -19.9))),
+    (trimesh.creation.icosphere(3, 10), Box((-11, -11, -11), (11, 11, -8)))], ids=["cylinder", "sphere"])
+def test_curved_mesh_files_can_be_solved(tmp_path, mesh, held):
+    mesh.export(tmp_path / "part.stl")
+    result = analyze(study(part=str(tmp_path / "part.stl"), held=[held], motors=[motor(600)]))
+    assert result.frequencies and "V004" not in codes(result)
