@@ -236,3 +236,71 @@ def test_a_load_wired_backwards():
 def test_a_harness_name_is_a_plain_file_name(name):
     with pytest.raises(ValueError):
         Harness(name, harness().devices, [])
+
+
+# PR 22 review findings
+
+def fed(*wires, fuses=(), loads=("m",), supplies=(("bat", 12),)):
+    devices = [Supply(n, v, 20) for n, v in supplies] + [Fuse(n, r) for n, r in fuses]
+    devices += [Load(n, current=0.5, voltage=(5, 13)) for n in loads]
+    return Harness("bot", devices, [Wire(n, a, b, awg=g, length=100) for n, a, b, g in wires])
+
+
+def test_f1_a_fuse_in_the_return_lead_guards_the_supply_wire_too():
+    h = fed(("up", "bat.+", "m.+", 28), ("down", "m.-", "f.in", 20), ("home", "f.out", "bat.-", 20), fuses=[("f", 14)])
+    assert "W031" in errors(h)
+
+
+def test_f1_the_load_return_must_stand_the_fuse_in_the_supply_lead():
+    h = fed(("feed", "bat.+", "f.in", 20), ("up", "f.out", "m.+", 20), ("down", "m.-", "bat.-", 28), fuses=[("f", 7)])
+    assert [d.source for d in check(h, spice_check=False).diagnostics if d.code == "W031"] == ["down"]
+
+
+def branches(trunk=16, thin=28):
+    return fed(("feed", "bat.+", "main.in", 16), ("trunk", "main.out", "br.in", trunk),
+               ("thin", "br.out", "m.+", thin), ("thin2", "m.-", "bat.-", thin), fuses=[("main", 10), ("br", 1)])
+
+
+def test_f2_the_smallest_fuse_upstream_protects_a_wire():
+    assert not errors(branches())
+    assert "W031" in errors(branches(trunk=28))  # a short at br.in is stopped only by the main fuse
+
+
+@pytest.mark.parametrize("awg", ["20", -4000, 20.5, True])
+def test_f3_a_bad_gauge_is_refused_at_once(awg, tmp_path, capsys):
+    with pytest.raises(ValueError, match="awg"):
+        Wire("w", "a.+", "b.+", awg=awg, length=10)
+    (tmp_path / "bot.py").write_text(SCRIPT.replace("awg=24", f"awg={awg!r}"))
+    assert main([str(tmp_path / "bot.py"), "--no-spice"]) == 2
+
+
+@pytest.mark.parametrize("name", ["red.1", "a--b", "m"])
+def test_f4_names_wireviz_can_not_read_are_refused(name):
+    h = harness()
+    with pytest.raises(ValueError):
+        Harness("bot", h.devices, [*h.wires, Wire("motor" if name == "m" else name, "battery.+", "f1.in", 20, 5)])
+
+
+def test_f4_colour_names_become_wireviz_codes():
+    doc = yaml.safe_load(to_wireviz(harness(colour="black")))
+    assert doc["cables"]["red"]["colors"] == ["BK"]
+
+
+def test_f5_supplies_in_series_are_unknown_not_unwired():
+    h = fed(("up", "a.+", "m.+", 20), ("link", "a.-", "b.+", 20), ("down", "m.-", "b.-", 20),
+            supplies=[("a", 6), ("b", 6)])
+    report = check(h, spice_check=False)
+    assert report.verdict == Verdict.UNKNOWN and codes(report, "error") == ["W005"], str(report)
+
+
+def test_f6_an_empty_harness_is_refused():
+    for devices, wires in (([], []), (harness().devices, [])):
+        with pytest.raises(ValueError, match="no wires"):
+            Harness("bot", devices, wires)
+
+
+def test_f8_a_wire_without_a_path_on_a_moving_robot_is_mentioned():
+    report = check(routed(60), spice_check=False)
+    assert [d.source for d in report.diagnostics if d.code == "W054"] == ["feed"]
+    assert report.ok
+    assert "W054" not in codes(check(harness(), spice_check=False))
