@@ -64,8 +64,8 @@ class Circuit:
             done |= joined
         return found
 
-    def solve(self, peak: bool) -> "Solution":
-        """Modified nodal analysis, with every load drawing its current at once."""
+    def solve(self, peak: bool, only: Load | None = None) -> "Solution":
+        """Modified nodal analysis, with every load (or `only` one) drawing its current."""
         supplies = self.harness.of_type(Supply)
         ground = self.grounds()
         live = set().union(*(self.reach((s.name, p)) for s in supplies for p in s.pins), set())
@@ -81,7 +81,7 @@ class Circuit:
                     matrix[index[x], index[x]] += 1 / ohms
                     if y in index:
                         matrix[index[x], index[y]] -= 1 / ohms
-        for load in self.powered():
+        for load in self.powered() if only is None else [only]:
             amps = load.peak if peak else load.current
             for pin, sign in (("+", -1), ("-", 1)):
                 node = self.node((load.name, pin))

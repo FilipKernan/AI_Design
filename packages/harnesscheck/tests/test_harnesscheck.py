@@ -252,13 +252,13 @@ def test_f1_a_fuse_in_the_return_lead_guards_the_supply_wire_too():
 
 
 def test_f1_the_load_return_must_stand_the_fuse_in_the_supply_lead():
-    h = fed(("feed", "bat.+", "f.in", 20), ("up", "f.out", "m.+", 20), ("down", "m.-", "bat.-", 28), fuses=[("f", 7)])
+    h = fed(("feed", "bat.+", "f.in", 16), ("up", "f.out", "m.+", 16), ("down", "m.-", "bat.-", 28), fuses=[("f", 7)])
     assert [d.source for d in check(h, spice_check=False).diagnostics if d.code == "W031"] == ["down"]
 
 
 def branches(trunk=16, thin=28):
     return fed(("feed", "bat.+", "main.in", 16), ("trunk", "main.out", "br.in", trunk),
-               ("thin", "br.out", "m.+", thin), ("thin2", "m.-", "bat.-", thin), fuses=[("main", 10), ("br", 1)])
+               ("thin", "br.out", "m.+", thin), ("thin2", "m.-", "bat.-", thin), fuses=[("main", 7), ("br", 1)])
 
 
 def test_f2_the_smallest_fuse_upstream_protects_a_wire():

@@ -4,7 +4,7 @@ from __future__ import annotations
 import itertools
 
 import numpy as np
-from cadcore.report import Diagnostic, Verdict
+from cadcore.report import Diagnostic, Severity, Verdict
 
 from .model import Harness, Wire
 
@@ -38,7 +38,9 @@ class Reach:
         self.harness = harness
 
     def run(self):
-        out = []
+        out = [Diagnostic("W054", Verdict.PASS, f"{w.name} has no path, so its reach and bend weren't checked",
+                          severity=Severity.WARNING, source=w.name, fix="give its path, even if it stays on one link")
+               for w in self.harness.wires if self.harness.joints and not w.path]
         for wire in (w for w in self.harness.wires if w.path):
             joints = _moving(self.harness, wire)
             if len(joints) > MOST_JOINTS:

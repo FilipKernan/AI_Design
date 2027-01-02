@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, replace
 
 from cadcore.joint import RotatingJoint
@@ -94,6 +95,8 @@ class Wire:
 
     def __post_init__(self):
         object.__setattr__(self, "path", tuple((link, tuple(map(float, point))) for link, point in self.path))
+        if type(self.awg) is not int or not 0 <= self.awg <= 40:
+            raise ValueError(f"wire {self.name}: awg is {self.awg!r}; give a whole number from 0 to 40")
         _positive(f"wire {self.name}: length", self.length)
         _positive(f"wire {self.name}: rated", self.rated)
         for field in ("od", "bend_radius"):
@@ -123,7 +126,12 @@ class Harness:
             raise ValueError(f"{self.name!r} can't be a harness name; it names the files written")
         if not (math.isfinite(self.ambient) and math.isfinite(self.hottest) and self.ambient < self.hottest):
             raise ValueError("ambient must be below hottest")
-        for things in (self.devices, self.wires, self.joints):
+        if not self.wires:
+            raise ValueError(f"harness {self.name!r} has no wires, so there is nothing to check")
+        for name in (t.name for t in (*self.devices, *self.wires)):
+            if not re.fullmatch(r"[A-Za-z0-9_-]+", name) or "--" in name:
+                raise ValueError(f"{name!r} can't be a name; use letters, digits, _ and single -")
+        for things in ((*self.devices, *self.wires), self.joints):
             names = [t.name for t in things]
             if twice := sorted({n for n in names if names.count(n) > 1}):
                 raise ValueError(f"two things share a name: {', '.join(twice)} is there twice")
