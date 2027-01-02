@@ -1,0 +1,198 @@
+import json
+import shutil
+import subprocess
+
+import pytest
+import yaml
+from cadcore.joint import RotatingJoint
+from cadcore.report import Verdict
+from harnesscheck import Connector, Fuse, Harness, Load, Supply, Wire, ampacity, check, resistance, to_wireviz
+from harnesscheck import spice
+from harnesscheck.cli import main
+
+NGSPICE = shutil.which("ngspice")
+
+
+def harness(awg=20, length=200, current=1.0, peak=2.0, rating=3, voltage=(9.0, 12.6), **wire):
+    return Harness(
+        "bot",
+        devices=[Supply("battery", voltage=11.1, max_current=10), Fuse("f1", rating=rating),
+                 Load("motor", current=current, peak=peak, voltage=voltage)],
+        wires=[Wire("feed", "battery.+", "f1.in", awg=20, length=20),
+               Wire("red", "f1.out", "motor.+", awg=awg, length=length, **wire),
+               Wire("black", "motor.-", "battery.-", awg=awg, length=length, **wire)])
+
+
+def codes(report, severity=None):
+    return sorted({d.code for d in report.diagnostics if severity is None or d.severity.value == severity})
+
+
+def errors(h, **options):
+    return codes(check(h, spice_check=False, **options), "error")
+
+
+def test_copper_resistance_matches_the_wire_tables():
+    # AWG 20 annealed copper at 20 C: 33.3 ohm/km; AWG 24: 84.2 ohm/km
+    assert resistance(20, 1000, 20) == pytest.approx(0.0333, rel=0.005)
+    assert resistance(24, 1000, 20) == pytest.approx(0.0842, rel=0.005)
+    assert resistance(20, 1000, 70) > resistance(20, 1000, 20)
+
+
+def test_ampacity_is_the_ecss_table_derated_by_temperature_rise_and_bundle():
+    assert ampacity(20, rise=80) == pytest.approx(7.7)
+    assert ampacity(20, rise=200) == pytest.approx(7.7)  # never above the table
+    assert ampacity(20, rise=20) == pytest.approx(7.7 / 2)
+    assert ampacity(20, rise=80, wires=3) == pytest.approx(7.7 * 0.81)
+    assert ampacity(20, rise=80, wires=12) == pytest.approx(7.7 * 0.49)  # next row up in the table
+    assert ampacity(10, rise=80) is None
+    assert ampacity(20, rise=80, wires=301) is None
+
+
+def test_a_good_harness_passes():
+    report = check(harness(), spice_check=False)
+    assert report.ok, str(report)
+
+
+@pytest.mark.parametrize("awg,current", [(28, 2.5), (24, 4), (20, 8)])
+def test_too_much_current_for_the_wire(awg, current):
+    assert "W020" in errors(harness(awg=awg, current=current, peak=current, rating=9))
+
+
+def test_a_gauge_outside_the_table_is_unknown():
+    report = check(harness(awg=10), spice_check=False)
+    assert report.verdict == Verdict.UNKNOWN and "W021" in codes(report)
+
+
+@pytest.mark.parametrize("length", [3000, 6000])
+def test_voltage_drop_starves_the_load(length):
+    assert "W010" in errors(harness(awg=28, length=length, current=0.5, peak=1.5, voltage=(11, 12.6), rating=1))
+
+
+def test_supply_voltage_too_high_for_the_load():
+    assert "W011" in errors(harness(voltage=(4.5, 6)))
+
+
+def test_supply_can_not_deliver_the_peak():
+    assert "W012" in errors(harness(current=2, peak=12, rating=3))
+
+
+def test_a_load_with_no_return_wire():
+    h = harness()
+    assert "W001" in errors(Harness("bot", h.devices, h.wires[:2]))
+
+
+def test_a_wire_across_the_supply_is_a_short():
+    h = harness()
+    assert "W002" in errors(Harness("bot", h.devices, [*h.wires, Wire("oops", "f1.out", "battery.-", awg=20, length=5)]))
+
+
+def test_fuses():
+    assert "W030" in errors(harness(current=2, peak=2, rating=1))  # blows in normal use
+    assert "W031" in errors(harness(awg=28, rating=5))             # wire burns first
+    h = harness()
+    bypass = Wire("bypass", "battery.+", "motor.+", awg=20, length=5)
+    assert "W033" in errors(Harness("bot", h.devices, [*h.wires, bypass]))
+
+
+def test_a_thin_unfused_wire_is_warned_about():
+    h = harness()
+    thin = Harness("bot", h.devices, [Wire("feed", "battery.+", "f1.in", awg=28, length=20), *h.wires[1:]])
+    assert "W032" in codes(check(thin, spice_check=False), "warning")
+
+
+def test_connector_rating():
+    h = Harness("bot", [Supply("battery", 11.1, 10), Connector("x1", pins=("1",), rating=1),
+                        Load("motor", current=2, voltage=(9, 12.6))],
+                [Wire("a", "battery.+", "x1.1", awg=20, length=50), Wire("b", "x1.1", "motor.+", awg=20, length=50),
+                 Wire("c", "motor.-", "battery.-", awg=20, length=100)])
+    assert "W022" in errors(h)
+
+
+ELBOW = RotatingJoint("elbow", "base", "arm", axis=(0, 0, 1), limits=(0, 180))
+ACROSS = (("base", (-20, 0, 0)), ("base", (0, 10, 0)), ("arm", (20, 0, 0)))
+
+
+def routed(length, **wire):
+    wire = {"od": 1.8, "bend_radius": 20, **wire}
+    return harness(length=length, path=ACROSS, **wire).with_joints([ELBOW])
+
+
+def test_a_wire_across_a_joint_must_reach_in_every_pose():
+    # 22.4 mm to the elbow point, then 22.4 mm to the arm point at 0 degrees and 30 mm at 180
+    assert not errors(routed(60))
+    assert "W050" in errors(routed(50))
+
+
+def test_bend_radius_at_a_moving_joint():
+    assert "W052" in errors(routed(60, bend_radius=10))
+    report = check(routed(60, bend_radius=None), spice_check=False)
+    assert report.verdict == Verdict.UNKNOWN and "W053" in codes(report)
+
+
+def test_bad_input_is_refused():
+    with pytest.raises(ValueError):
+        Wire("w", "a.+", "b.+", awg=20, length=0)
+    with pytest.raises(ValueError):
+        Load("m", current=2, peak=1, voltage=(1, 2))
+    h = harness()
+    with pytest.raises(ValueError, match="motor"):
+        Harness("bot", h.devices, [Wire("w", "motor.z", "battery.-", awg=20, length=5)])
+    with pytest.raises(ValueError, match="twice|share"):
+        Harness("bot", h.devices, [h.wires[0], h.wires[0]])
+    with pytest.raises(ValueError, match="link"):
+        harness(path=(("nowhere", (0, 0, 0)), ("base", (1, 0, 0)))).with_joints([ELBOW])
+
+
+@pytest.mark.skipif(not NGSPICE, reason="ngspice not installed")
+@pytest.mark.parametrize("awg,length,current", [(28, 3000, 0.5), (20, 200, 3), (14, 50, 10)])
+def test_ngspice_agrees_with_our_solver(awg, length, current):
+    report = check(harness(awg=awg, length=length, current=current, peak=current, rating=15))
+    (run,) = [c for c in report.checks if c.name == "ngspice"]
+    assert run.verdict == Verdict.PASS, str(report)
+
+
+@pytest.mark.skipif(not NGSPICE, reason="ngspice not installed")
+def test_ngspice_disagreement_is_caught(monkeypatch):
+    real = spice.netlist
+    monkeypatch.setattr(spice, "netlist", lambda *a: real(*a).replace(" DC ", " DC 1"))  # wrong supply
+    assert "W040" in codes(check(harness()), "error")
+
+
+def test_without_ngspice_the_outside_check_is_unknown(monkeypatch):
+    monkeypatch.setattr(spice.shutil, "which", lambda name: None)
+    report = check(harness())
+    assert report.verdict == Verdict.UNKNOWN and "W041" in codes(report)
+
+
+def test_wireviz_export(tmp_path):
+    doc = yaml.safe_load(to_wireviz(harness()))
+    assert set(doc["connectors"]) == {"battery", "f1", "motor"}
+    assert doc["cables"]["red"]["length"] == pytest.approx(0.2)  # WireViz counts metres
+    assert len(doc["connections"]) == 3
+    if shutil.which("wireviz"):
+        (tmp_path / "bot.yml").write_text(to_wireviz(harness()), encoding="utf-8")
+        subprocess.run(["wireviz", "-f", "gt", str(tmp_path / "bot.yml")], check=True, capture_output=True)
+
+
+SCRIPT = """
+from harnesscheck import *
+h = Harness("bot", [Supply("battery", 11.1, 10), Load("motor", current=8, voltage=(9, 12.6))],
+            [Wire("red", "battery.+", "motor.+", awg=24, length=100),
+             Wire("black", "motor.-", "battery.-", awg=24, length=100)])
+"""
+
+
+def test_command_line_and_mcp_give_the_same_verdict(tmp_path, capsys):
+    (tmp_path / "bot.py").write_text(SCRIPT)
+    args = [str(tmp_path / "bot.py"), "--json", "--no-spice"]
+    assert main([*args, "--wireviz", str(tmp_path / "out")]) == 1
+    (printed,) = json.loads(capsys.readouterr().out)
+    assert printed["verdict"] == "fail" and (tmp_path / "out" / "bot.yml").exists()
+    mcp = pytest.importorskip("harnesscheck.mcp_server")
+    assert mcp.check_wiring(str(tmp_path / "bot.py"), spice=False)[0]["verdict"] == "fail"
+
+
+def test_command_line_refuses_bad_input_without_writing(tmp_path, capsys):
+    (tmp_path / "bot.py").write_text("raise RuntimeError('boom')")
+    assert main([str(tmp_path / "bot.py"), "--wireviz", str(tmp_path / "out")]) == 2
+    assert "boom" in capsys.readouterr().out and not (tmp_path / "out").exists()
