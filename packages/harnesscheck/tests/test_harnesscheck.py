@@ -108,7 +108,7 @@ def test_connector_rating():
     assert "W022" in errors(h)
 
 
-ELBOW = RotatingJoint("elbow", "base", "arm", axis=(0, 0, 1), limits=(0, 180))
+ELBOW = RotatingJoint("elbow", "base", "arm", axis=(0, 0, 1), limits=(-90, 90))
 ACROSS = (("base", (-20, 0, 0)), ("base", (0, 10, 0)), ("arm", (20, 0, 0)))
 
 
@@ -118,7 +118,7 @@ def routed(length, **wire):
 
 
 def test_a_wire_across_a_joint_must_reach_in_every_pose():
-    # 22.4 mm to the elbow point, then 22.4 mm to the arm point at 0 degrees and 30 mm at 180
+    # 22.4 mm to the elbow point, then 22.4 mm to the arm point at 0 degrees and 30 mm at -90
     assert not errors(routed(60))
     assert "W050" in errors(routed(50))
 
@@ -196,3 +196,43 @@ def test_command_line_refuses_bad_input_without_writing(tmp_path, capsys):
     (tmp_path / "bot.py").write_text("raise RuntimeError('boom')")
     assert main([str(tmp_path / "bot.py"), "--wireviz", str(tmp_path / "out")]) == 2
     assert "boom" in capsys.readouterr().out and not (tmp_path / "out").exists()
+
+
+def two_batteries(awg):
+    """The motor's current comes home through the other battery's ground and one bridging wire."""
+    return Harness("bot", [Supply("a", 11.1, 20), Supply("b", 5, 5), Load("motor", current=8, voltage=(9, 12.6))],
+                   [Wire("feed", "a.+", "motor.+", awg=14, length=100),
+                    Wire("home", "motor.-", "b.-", awg=14, length=100),
+                    Wire("bridge", "b.-", "a.-", awg=awg, length=1000)])
+
+
+def test_two_supplies_sharing_a_ground_wire():
+    report = check(two_batteries(28), spice_check=bool(NGSPICE))
+    assert {"W010", "W020"} <= set(codes(report, "error")), str(report)
+    assert "W040" not in codes(report)
+    assert not errors(two_batteries(14))
+
+
+def test_a_signal_wire_outside_the_table_carries_nothing_and_passes():
+    h = harness()
+    devices = [*h.devices, Load("board", current=0.2, voltage=(9, 12.6), signals=("pwm",))]
+    servo = Load("servo", current=0.2, voltage=(9, 12.6), signals=("sig",))
+    wires = [*h.wires, Wire("bp", "f1.out", "board.+", awg=20, length=50),
+             Wire("bm", "board.-", "battery.-", awg=20, length=50),
+             Wire("sp", "f1.out", "servo.+", awg=20, length=50),
+             Wire("sm", "servo.-", "battery.-", awg=20, length=50),
+             Wire("pwm", "board.pwm", "servo.sig", awg=30, length=50)]
+    assert check(Harness("bot", [*devices, servo], wires), spice_check=False).ok
+
+
+def test_a_load_wired_backwards():
+    h = harness()
+    swapped = [h.wires[0], Wire("red", "f1.out", "motor.-", awg=20, length=200),
+               Wire("black", "motor.+", "battery.-", awg=20, length=200)]
+    assert "W004" in errors(Harness("bot", h.devices, swapped))
+
+
+@pytest.mark.parametrize("name", ["", "../up", "a/b", "a\\b"])
+def test_a_harness_name_is_a_plain_file_name(name):
+    with pytest.raises(ValueError):
+        Harness(name, harness().devices, [])

@@ -1,0 +1,132 @@
+"""The electrical checks. Each is one class with the shared Check interface."""
+from __future__ import annotations
+
+from cadcore.report import Diagnostic, Severity, Verdict
+
+from .copper import SOURCE, ampacity
+from .model import Connector, Fuse, Harness, Load, Supply, Wire
+from .network import Circuit
+
+
+def _fail(code, message, **more) -> Diagnostic:
+    return Diagnostic(code, Verdict.FAIL, message, **more)
+
+
+def _unknown(code, message, **more) -> Diagnostic:
+    return Diagnostic(code, Verdict.UNKNOWN, message, **more)
+
+
+def _warn(code, message, **more) -> Diagnostic:
+    return Diagnostic(code, Verdict.PASS, message, severity=Severity.WARNING, **more)
+
+
+def allowed(harness: Harness, wire: Wire) -> float | None:
+    wires = sum(w.bundle == wire.bundle for w in harness.wires) if wire.bundle else 1
+    return ampacity(wire.awg, harness.limit(wire) - harness.ambient, wires)
+
+
+class _Electrical:
+    def __init__(self, harness: Harness):
+        self.harness = harness
+        self.circuit = Circuit(harness)
+
+
+class Connections(_Electrical):
+    name, method = "connections", "static"
+
+    def run(self):
+        out = [_fail("W001", f"{load.name} has no path to a supply from both + and -", source=load.name,
+                     fix="wire both pins back to the same supply")
+               for load in self.harness.of_type(Load) if not self.circuit.supply_for(load)]
+        for s in self.harness.of_type(Supply):
+            if self.circuit.node((s.name, "-")) in self.circuit.reach((s.name, "+")):
+                out.append(_fail("W002", f"wires join + and - of {s.name}: a short", source=s.name,
+                                 fix="remove the wire that bridges them"))
+        return out
+
+
+class Voltages(_Electrical):
+    name, method = "voltage", "conservative"  # every load at its peak, copper at its hottest
+
+    def run(self):
+        solution = self.circuit.solve(peak=True)
+        out = []
+        for load in self.circuit.powered():
+            got = (solution.volts[self.circuit.node((load.name, "+"))]
+                   - solution.volts[self.circuit.node((load.name, "-"))])
+            low, high = load.voltage
+            if got < low:
+                out.append(_fail("W010", f"{load.name} gets {got:.2f} V at peak, below {low:g} V", value=got, limit=low,
+                                 unit="V", source=load.name, fix="use thicker or shorter wire, or raise the supply"))
+        # with nothing drawing, a load sees the whole supply
+        for load in self.circuit.powered():
+            volts = self.circuit.supply_for(load).voltage
+            if volts > load.voltage[1]:
+                out.append(_fail("W011", f"{load.name} can see {volts:g} V, above {load.voltage[1]:g} V", value=volts,
+                                 limit=load.voltage[1], unit="V", source=load.name, fix="add a regulator"))
+        for s in self.harness.of_type(Supply):
+            if solution.drawn[s.name] > s.max_current:
+                out.append(_fail("W012", f"{s.name} must give {solution.drawn[s.name]:.2f} A at peak",
+                                 value=solution.drawn[s.name], limit=s.max_current, unit="A", source=s.name,
+                                 fix="use a bigger supply"))
+        return out
+
+
+class Currents(_Electrical):
+    name, method = "current", "conservative"
+
+    def run(self):
+        amps = self.circuit.solve(peak=False).amps
+        out = []
+        for wire in self.harness.wires:
+            limit, got = allowed(self.harness, wire), abs(amps[wire.name])
+            if limit is None:
+                out.append(_unknown("W021", f"{wire.name}: no rating for AWG {wire.awg} in this bundle", source=SOURCE,
+                                    fix="use AWG 12 to 28 (even sizes) in bundles of up to 300"))
+            elif got > limit:
+                out.append(_fail("W020", f"{wire.name} carries {got:.2f} A; AWG {wire.awg} may carry {limit:.2f} A",
+                                 value=got, limit=limit, unit="A", source=wire.name, fix="use a thicker wire"))
+        for c in self.harness.of_type(Connector):
+            for pin in c.pins:
+                got = max((abs(amps[w.name]) for w in self.harness.wires if (c.name, pin) in w.ends), default=0)
+                if got > c.rating:
+                    out.append(_fail("W022", f"{c.name} pin {pin} carries {got:.2f} A", value=got, limit=c.rating,
+                                     unit="A", source=c.name, fix="use a bigger connector or share the current"))
+        return out
+
+
+class Fuses(_Electrical):
+    name, method = "fuses", "conservative"
+
+    def run(self):
+        amps = self.circuit.solve(peak=False).amps
+        supplies = self.harness.of_type(Supply)
+        out = []
+        for fuse in self.harness.of_type(Fuse):
+            through = abs(sum(amps[w.name] * (1 if end == 0 else -1) for w in self.harness.wires
+                              for end, pin in enumerate(w.ends) if pin == (fuse.name, "out")))
+            if through > fuse.rating:
+                out.append(_fail("W030", f"{fuse.name} blows in normal use at {through:.2f} A", value=through,
+                                 limit=fuse.rating, unit="A", source=fuse.name, fix="use a bigger fuse"))
+            opened = Circuit(self.harness, opened=frozenset({fuse.name}))
+            behind = opened.reach((fuse.name, "out"))
+            if any(opened.node((s.name, "+")) in behind for s in supplies):
+                out.append(_fail("W033", f"a wire goes around {fuse.name}", source=fuse.name,
+                                 fix="feed everything after the fuse from its out pin only"))
+                continue
+            for wire in self.harness.wires:
+                limit = allowed(self.harness, wire)
+                if opened.node(wire.ends[0]) in behind and limit is not None and fuse.rating > limit:
+                    out.append(_fail("W031", f"{wire.name} may carry {limit:.2f} A but {fuse.name} lets "
+                                             f"{fuse.rating:g} A through", value=fuse.rating, limit=limit, unit="A",
+                                     source=wire.name, fix="use a smaller fuse or a thicker wire"))
+        bare = Circuit(self.harness, opened=frozenset(f.name for f in self.harness.of_type(Fuse)))
+        for s in supplies:
+            live = bare.reach((s.name, "+"))
+            for wire in self.harness.wires:
+                limit = allowed(self.harness, wire)
+                if wire.ends[0] in live and limit is not None and s.max_current > limit:
+                    out.append(_warn("W032", f"{wire.name} has no fuse, and {s.name} can push {s.max_current:g} A "
+                                             "into a short", source=wire.name, fix=f"fuse it at {limit:.1f} A or less"))
+        return out
+
