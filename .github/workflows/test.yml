@@ -15,7 +15,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - if: runner.os == 'macOS'  # planegcs has no macOS wheel, so it builds from source
         run: brew install eigen boost
-      - if: runner.os == 'Linux'  # the vibration solver tests; skipped where these aren't installed
-        run: sudo apt-get update && sudo apt-get install -y gmsh calculix-ccx
+      - if: runner.os == 'Linux'  # outside solvers and WireViz; their tests are skipped where not installed
+        run: sudo apt-get update && sudo apt-get install -y gmsh calculix-ccx ngspice && uv tool install wireviz==0.4.1
       - run: uv sync --locked
       - run: uv run pytest

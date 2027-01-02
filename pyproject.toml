@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Python CAD stack for 3D-printed robots (working name)"
 requires-python = ">=3.13,<3.14"
 license = "Apache-2.0"
-dependencies = ["fits[mcp]", "printcheck[cad,mcp]", "designcheck[print,clash,sketch,mcp]", "sketchsolve", "cadcore", "drawbrief", "robotexport", "looplink", "organicpart", "loadform", "printtune", "modecheck[mcp]"]
+dependencies = ["fits[mcp]", "printcheck[cad,mcp]", "designcheck[print,clash,sketch,mcp]", "sketchsolve", "cadcore", "drawbrief", "robotexport", "looplink", "organicpart", "loadform", "printtune", "modecheck[mcp]", "harnesscheck[mcp]"]
 
 [dependency-groups]
 dev = [
@@ -46,16 +46,17 @@ organicpart = { workspace = true }
 loadform = { workspace = true }
 modecheck = { workspace = true }
 printtune = { workspace = true }
+harnesscheck = { workspace = true }
 drawbrief = { workspace = true }
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "packages/printcheck/tests", "packages/designcheck/tests", "packages/sketchsolve/tests", "packages/cadcore/tests", "packages/drawbrief/tests", "packages/robotexport/tests", "packages/looplink/tests", "packages/organicpart/tests", "packages/loadform/tests", "packages/printtune/tests", "packages/modecheck/tests"]
+testpaths = ["tests", "packages/printcheck/tests", "packages/designcheck/tests", "packages/sketchsolve/tests", "packages/cadcore/tests", "packages/drawbrief/tests", "packages/robotexport/tests", "packages/looplink/tests", "packages/organicpart/tests", "packages/loadform/tests", "packages/printtune/tests", "packages/modecheck/tests", "packages/harnesscheck/tests"]
 pythonpath = ["."]
 
 [tool.importlinter]
-root_packages = ["cadcore", "printcheck", "fits", "sketchsolve", "designcheck", "drawbrief", "robotexport", "looplink", "organicpart", "loadform", "printtune", "modecheck"]
+root_packages = ["cadcore", "printcheck", "fits", "sketchsolve", "designcheck", "drawbrief", "robotexport", "looplink", "organicpart", "loadform", "printtune", "modecheck", "harnesscheck"]
 
 [[tool.importlinter.contracts]]
 name = "drawbrief may use designcheck; designcheck and printtune may use the other packages; they stay independent; cadcore uses none of them"
 type = "layers"
-layers = ["drawbrief", "designcheck | printtune", "printcheck | fits | sketchsolve | robotexport | looplink | organicpart | loadform | modecheck", "cadcore"]
+layers = ["drawbrief", "designcheck | printtune", "printcheck | fits | sketchsolve | robotexport | looplink | organicpart | loadform | modecheck | harnesscheck", "cadcore"]

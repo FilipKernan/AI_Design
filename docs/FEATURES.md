@@ -42,7 +42,7 @@ Status: **Review** = code exists and is in a pull request. **Partial** = some of
 | Feature | Status |
 |---------|--------|
 | Vibration analysis (`modecheck`): natural frequencies and motor resonance. Still: assemblies, response size, printed-layer stiffness, a measured part | Partial |
-| Wiring, with external analysis and validation | To do |
+| Wiring (`harnesscheck`): current, voltage drop, fuses, wires across joints, checked against ngspice. Still: wire-to-part clashes, loop joints, wire mass in robot export, a measured robot | Partial |
 
 ## Design rules and review follow-ups
 

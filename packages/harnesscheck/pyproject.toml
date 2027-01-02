@@ -1,0 +1,21 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "harnesscheck"
+version = "0.1.0"
+description = "Check a robot's wiring: current, voltage drop, fuses, and wires that cross moving joints"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = ["numpy>=2", "pyyaml", "cadcore"]
+
+[project.optional-dependencies]
+mcp = ["mcp"]
+
+[project.scripts]
+harnesscheck = "harnesscheck.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/harnesscheck"]

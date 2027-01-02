@@ -9,6 +9,7 @@ members = [
     "designcheck",
     "drawbrief",
     "fits",
+    "harnesscheck",
     "loadform",
     "looplink",
     "modecheck",
@@ -245,6 +246,7 @@ dependencies = [
     { name = "designcheck", extra = ["clash", "mcp", "print", "sketch"] },
     { name = "drawbrief" },
     { name = "fits", extra = ["mcp"] },
+    { name = "harnesscheck", extra = ["mcp"] },
     { name = "loadform" },
     { name = "looplink" },
     { name = "modecheck", extra = ["mcp"] },
@@ -282,6 +284,7 @@ requires-dist = [
     { name = "designcheck", extras = ["print", "clash", "sketch", "mcp"], editable = "packages/designcheck" },
     { name = "drawbrief", editable = "packages/drawbrief" },
     { name = "fits", extras = ["mcp"], editable = "packages/fits" },
+    { name = "harnesscheck", extras = ["mcp"], editable = "packages/harnesscheck" },
     { name = "loadform", editable = "packages/loadform" },
     { name = "looplink", editable = "packages/looplink" },
     { name = "modecheck", extras = ["mcp"], editable = "packages/modecheck" },
@@ -774,6 +777,30 @@ sdist = { url = "https://files.pythonhosted.org/packages/01/ee/02a2c011bdab74c6f
 wheels = [
     { url = "https://files.pythonhosted.org/packages/04/4b/29cac41a4d98d144bf5f6d33995617b185d14b22401f75ca86f384e87ff1/h11-0.16.0-py3-none-any.whl", hash = "sha256:63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86", size = 37515, upload-time = "2025-04-24T03:35:24.344Z" },
 ]
+
+[[package]]
+name = "harnesscheck"
+version = "0.1.0"
+source = { editable = "packages/harnesscheck" }
+dependencies = [
+    { name = "cadcore" },
+    { name = "numpy" },
+    { name = "pyyaml" },
+]
+
+[package.optional-dependencies]
+mcp = [
+    { name = "mcp" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "cadcore", editable = "packages/cadcore" },
+    { name = "mcp", marker = "extra == 'mcp'" },
+    { name = "numpy", specifier = ">=2" },
+    { name = "pyyaml" },
+]
+provides-extras = ["mcp"]
 
 [[package]]
 name = "httpcore2"
