@@ -304,3 +304,28 @@ def test_f8_a_wire_without_a_path_on_a_moving_robot_is_mentioned():
     assert [d.source for d in report.diagnostics if d.code == "W054"] == ["feed"]
     assert report.ok
     assert "W054" not in codes(check(harness(), spice_check=False))
+
+
+def packs(rating, awg=16, trunk=None):
+    """Two batteries side by side, each with its own fuse, joined at the load or at a splice before a trunk."""
+    join = "m.+" if trunk is None else "x.1"
+    h = fed(("b1", "a.+", "f1.in", 16), ("b2", "b.+", "f2.in", 16), ("p1", "f1.out", join, awg),
+            ("p2", "f2.out", join, awg), ("r1", "m.-", "a.-", 16), ("r2", "m.-", "b.-", 16),
+            *([("p1x", "a.-", "b.-", 16)]), fuses=[("f1", rating), ("f2", rating)], supplies=[("a", 12), ("b", 12)])
+    if trunk is None:
+        return h
+    return Harness("bot", [*h.devices, Connector("x", pins=("1",), rating=20)],
+                   [*h.wires, Wire("trunk", "x.1", "m.+", awg=trunk, length=100)])
+
+
+def test_f9_packs_in_parallel_do_not_go_around_each_others_fuse():
+    assert not errors(packs(7))
+    assert {d.source for d in check(packs(7, awg=28), spice_check=False).diagnostics
+            if d.code == "W031"} == {"p1", "p2"}
+
+
+def test_f9_a_wire_fed_through_both_fuses():
+    assert not errors(packs(2, trunk=20))                 # stands both fuses together
+    report = check(packs(3, trunk=20), spice_check=False)  # stands one, not both
+    assert report.verdict == Verdict.UNKNOWN and codes(report, "error") == ["W034"], str(report)
+    assert "W031" in errors(packs(7, trunk=24))           # not even one
