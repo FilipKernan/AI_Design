@@ -37,18 +37,37 @@ class Circuit:
                 todo.extend(self._next.get(at, ()))
         return seen
 
-    def supply_for(self, load: Load) -> Supply | None:
-        plus, minus = self.reach((load.name, "+")), self.reach((load.name, "-"))
+    def supply_for(self, load: Load, reversed_: bool = False) -> Supply | None:
+        pins = ("-", "+") if reversed_ else ("+", "-")
+        plus, minus = (self.reach((load.name, pin)) for pin in pins)
         return next((s for s in self.harness.of_type(Supply)
                      if self.node((s.name, "+")) in plus and self.node((s.name, "-")) in minus), None)
 
     def powered(self) -> list[Load]:
         return [l for l in self.harness.of_type(Load) if self.supply_for(l)]
 
+    def grounds(self) -> set[Pin]:
+        """The 0 V nodes: one supply's - in each set of supplies that wires join."""
+        supplies = self.harness.of_type(Supply)
+        found, done = set(), set()
+        for first in supplies:
+            start = self.node((first.name, "-"))
+            if start in done:
+                continue
+            found.add(start)
+            joined = self.reach(start)
+            while more := [s for s in supplies if any(self.node((s.name, p)) in joined for p in s.pins)
+                           and not all(self.node((s.name, p)) in joined for p in s.pins)]:
+                for s in more:
+                    for p in s.pins:
+                        joined |= self.reach((s.name, p))
+            done |= joined
+        return found
+
     def solve(self, peak: bool) -> "Solution":
         """Modified nodal analysis, with every load drawing its current at once."""
         supplies = self.harness.of_type(Supply)
-        ground = {self.node((s.name, "-")) for s in supplies}
+        ground = self.grounds()
         live = set().union(*(self.reach((s.name, p)) for s in supplies for p in s.pins), set())
         nodes = sorted(live - ground)
         index = {n: i for i, n in enumerate(nodes)}
@@ -69,10 +88,10 @@ class Circuit:
                 if node in index:
                     right[index[node]] += sign * amps
         for k, supply in enumerate(supplies, len(nodes)):
-            node = self.node((supply.name, "+"))
-            if node not in index:
-                raise ValueError(f"{supply.name}: its + is joined to a supply's -")
-            matrix[index[node], k] = matrix[k, index[node]] = 1
+            for pin, sign in (("+", 1), ("-", -1)):
+                node = self.node((supply.name, pin))
+                if node in index:
+                    matrix[index[node], k] = matrix[k, index[node]] = sign
             right[k] = supply.voltage
         found = np.linalg.solve(matrix, right)
         volts = {n: 0.0 for n in ground}

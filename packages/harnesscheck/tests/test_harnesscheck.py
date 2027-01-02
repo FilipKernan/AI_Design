@@ -203,7 +203,7 @@ def two_batteries(awg):
     return Harness("bot", [Supply("a", 11.1, 20), Supply("b", 5, 5), Load("motor", current=8, voltage=(9, 12.6))],
                    [Wire("feed", "a.+", "motor.+", awg=14, length=100),
                     Wire("home", "motor.-", "b.-", awg=14, length=100),
-                    Wire("bridge", "b.-", "a.-", awg=awg, length=1000)])
+                    Wire("bridge", "b.-", "a.-", awg=awg, length=2000)])
 
 
 def test_two_supplies_sharing_a_ground_wire():

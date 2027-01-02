@@ -21,7 +21,8 @@ def netlist(circuit: Circuit, names: dict, peak: bool) -> str:
         if a != b:
             lines.append(f"R{k} {names[a]} {names[b]} {ohms:.12g}")
     for k, s in enumerate(circuit.harness.of_type(Supply)):
-        lines.append(f"V{k} {names[circuit.node((s.name, '+'))]} 0 DC {s.voltage:.12g}")
+        a, b = (names[circuit.node((s.name, pin))] for pin in s.pins)
+        lines.append(f"V{k} {a} {b} DC {s.voltage:.12g}")
     for k, load in enumerate(circuit.powered()):
         a, b = (names[circuit.node((load.name, pin))] for pin in "+-")
         lines.append(f"I{k} {a} {b} DC {load.peak if peak else load.current:.12g}")
@@ -50,7 +51,7 @@ class Ngspice:
         out = []
         for peak in (False, True):
             ours = self.circuit.solve(peak).volts
-            ground = {self.circuit.node((s.name, "-")) for s in self.circuit.harness.of_type(Supply)}
+            ground = self.circuit.grounds()
             names = {node: "0" if node in ground else f"n{i}" for i, node in enumerate(sorted(ours), 1)}
             wires = [r for r in self.circuit.resistors if r[1] in ours]
             theirs = _run(program, netlist(self._only(wires), names, peak))

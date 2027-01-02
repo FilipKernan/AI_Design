@@ -19,7 +19,7 @@ h = Harness("bot",
 
 | Code | Check |
 |------|-------|
-| W001, W002 | every load is wired both ways; no short across a supply |
+| W001-W004 | every load is wired both ways and the right way round; no short; the file loads |
 | W010-W012 | voltage at each load with every peak at once; supply current |
 | W020-W022 | wire current against the derated rating; connector contact rating |
 | W030-W033 | fuse blows in use, is too big for its wire, is bypassed; unfused wires |
@@ -39,4 +39,6 @@ h = Harness("bot",
 - ngspice checks the sums, not the wiring description: a wrong current figure passes both. Measure real draws.
 - DC only. No signal integrity or interference.
 - Stranded wire has a few percent more resistance than the solid figure used.
+- Fuses are compared with continuous current, not their time curve against peaks.
+- Wires crossing a loop-closing joint are not supported.
 - A path is straight lines between points. Clashes between wires and parts are not checked.

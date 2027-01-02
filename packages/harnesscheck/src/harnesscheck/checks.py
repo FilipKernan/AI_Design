@@ -35,9 +35,15 @@ class Connections(_Electrical):
     name, method = "connections", "static"
 
     def run(self):
-        out = [_fail("W001", f"{load.name} has no path to a supply from both + and -", source=load.name,
-                     fix="wire both pins back to the same supply")
-               for load in self.harness.of_type(Load) if not self.circuit.supply_for(load)]
+        out = []
+        for load in self.harness.of_type(Load):
+            if self.circuit.supply_for(load):
+                continue
+            if self.circuit.supply_for(load, reversed_=True):
+                out.append(_fail("W004", f"{load.name} is wired backwards", source=load.name, fix="swap its two wires"))
+            else:
+                out.append(_fail("W001", f"{load.name} has no path to a supply from both + and -", source=load.name,
+                                 fix="wire both pins back to the same supply"))
         for s in self.harness.of_type(Supply):
             if self.circuit.node((s.name, "-")) in self.circuit.reach((s.name, "+")):
                 out.append(_fail("W002", f"wires join + and - of {s.name}: a short", source=s.name,
@@ -80,6 +86,8 @@ class Currents(_Electrical):
         out = []
         for wire in self.harness.wires:
             limit, got = allowed(self.harness, wire), abs(amps[wire.name])
+            if got < 1e-9:
+                continue
             if limit is None:
                 out.append(_unknown("W021", f"{wire.name}: no rating for AWG {wire.awg} in this bundle", source=SOURCE,
                                     fix="use AWG 12 to 28 (even sizes) in bundles of up to 300"))

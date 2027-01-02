@@ -119,6 +119,8 @@ class Harness:
     def __post_init__(self):
         for field in ("devices", "wires", "joints"):
             object.__setattr__(self, field, tuple(getattr(self, field)))
+        if not self.name or any(c in self.name for c in '/\\:*?"<>|') or self.name.startswith("."):
+            raise ValueError(f"{self.name!r} can't be a harness name; it names the files written")
         if not (math.isfinite(self.ambient) and math.isfinite(self.hottest) and self.ambient < self.hottest):
             raise ValueError("ambient must be below hottest")
         for things in (self.devices, self.wires, self.joints):
