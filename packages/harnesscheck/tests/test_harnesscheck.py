@@ -309,13 +309,12 @@ def test_f8_a_wire_without_a_path_on_a_moving_robot_is_mentioned():
 def packs(rating, awg=16, trunk=None):
     """Two batteries side by side, each with its own fuse, joined at the load or at a splice before a trunk."""
     join = "m.+" if trunk is None else "x.1"
-    h = fed(("b1", "a.+", "f1.in", 16), ("b2", "b.+", "f2.in", 16), ("p1", "f1.out", join, awg),
-            ("p2", "f2.out", join, awg), ("r1", "m.-", "a.-", 16), ("r2", "m.-", "b.-", 16),
-            *([("p1x", "a.-", "b.-", 16)]), fuses=[("f1", rating), ("f2", rating)], supplies=[("a", 12), ("b", 12)])
-    if trunk is None:
-        return h
-    return Harness("bot", [*h.devices, Connector("x", pins=("1",), rating=20)],
-                   [*h.wires, Wire("trunk", "x.1", "m.+", awg=trunk, length=100)])
+    devices = [Supply("a", 12, 20), Supply("b", 12, 20), Fuse("f1", rating), Fuse("f2", rating),
+               Load("m", current=0.5, voltage=(5, 13)), Connector("x", pins=("1",), rating=20)]
+    wires = [("b1", "a.+", "f1.in", 16), ("b2", "b.+", "f2.in", 16), ("p1", "f1.out", join, awg),
+             ("p2", "f2.out", join, awg), ("r1", "m.-", "a.-", 12), ("r2", "m.-", "b.-", 12),
+             *([("trunk", "x.1", "m.+", trunk)] if trunk else [])]
+    return Harness("bot", devices, [Wire(n, a, b, awg=g, length=100) for n, a, b, g in wires])
 
 
 def test_f9_packs_in_parallel_do_not_go_around_each_others_fuse():

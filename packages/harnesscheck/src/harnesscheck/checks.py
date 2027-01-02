@@ -130,29 +130,35 @@ class Fuses(_Electrical):
             if through > fuse.rating:
                 out.append(_fail("W030", f"{fuse.name} blows in normal use at {through:.2f} A", value=through,
                                  limit=fuse.rating, unit="A", source=fuse.name, fix="use a bigger fuse"))
-        bypassed = set()
-        for fuse in fuses:
-            opened = Circuit(self.harness, opened=frozenset({fuse.name}))
-            behind = opened.reach((fuse.name, "out"))
-            if any(opened.node((s.name, "+")) in behind for s in supplies):
-                bypassed.add(fuse.name)
-                out.append(_fail("W033", f"a wire goes around {fuse.name}", source=fuse.name,
-                                 fix="feed everything after the fuse from its out pin only"))
-        upstream = self._upstream()
-        too_big = {}  # wire name: the worst (fuse rating, fuse name, limit)
-        for wire, guards in [*upstream, *self._loops()]:
-            if not guards:
-                continue
-            fuse = min(guards, key=lambda f: f.rating)
-            limit = allowed(self.harness, wire)
-            if limit is not None and fuse.rating > limit and fuse.name not in bypassed:
-                if wire.name not in too_big or fuse.rating > too_big[wire.name][0]:
-                    too_big[wire.name] = (fuse.rating, fuse.name, limit)
-        out += [_fail("W031", f"{wire} may carry {limit:.2f} A but {name} lets {rating:g} A through", value=rating,
-                      limit=limit, unit="A", source=wire, fix="use a smaller fuse or a thicker wire")
-                for wire, (rating, name, limit) in too_big.items()]
-        fused = {w.name for w, guards in upstream if guards}
         bare = Circuit(self.harness, opened=frozenset(f.name for f in fuses))
+        bypassed = {f.name for f in fuses if bare.node((f.name, "in")) in bare.reach((f.name, "out"))}
+        out += [_fail("W033", f"a wire goes around {name}", source=name,
+                      fix="feed everything after the fuse from its out pin only") for name in sorted(bypassed)]
+        upstream = self._upstream()
+        too_big, unsure = {}, {}  # wire name: the worst (current let through, fuse names, limit)
+        for wire, series, parallel in [*((w, guards, []) for w, guards in upstream), *self._loops()]:
+            limit = allowed(self.harness, wire)
+            series, parallel = ([f for f in group if f.name not in bypassed] for group in (series, parallel))
+            if limit is None or not (series or parallel):
+                continue
+            lets = [(f.rating, f.name) for f in series]
+            if parallel:  # side by side, so together they may pass the sum
+                lets.append((sum(f.rating for f in parallel), " and ".join(f.name for f in parallel)))
+            through, names = min(lets)
+            if through <= limit:
+                continue
+            surely = min([f.rating for f in series] + ([max(f.rating for f in parallel)] if parallel else []))
+            found = too_big if surely > limit else unsure
+            if wire.name not in found or through > found[wire.name][0]:
+                found[wire.name] = (through, names, limit)
+        out += [_fail("W031", f"{wire} may carry {limit:.2f} A but {names} lets {through:g} A through", value=through,
+                      limit=limit, unit="A", source=wire, fix="use a smaller fuse or a thicker wire")
+                for wire, (through, names, limit) in too_big.items()]
+        out += [_unknown("W034", f"{wire} may carry {limit:.2f} A and is fed through {names}, {through:g} A together",
+                         value=through, limit=limit, unit="A", source=wire,
+                         fix="size the wire for both fuses together, or use smaller ones")
+                for wire, (through, names, limit) in unsure.items() if wire not in too_big]
+        fused = {w.name for w, guards in upstream if guards}
         for s in supplies:
             live = bare.reach((s.name, "+"))
             for wire in self.harness.wires:
@@ -178,10 +184,15 @@ class Fuses(_Electrical):
                 for w in self.harness.wires]
 
     def _loops(self):
-        """Each wire of each load's loop with every fuse in that loop."""
+        """Each wire of each load's loop, with the fuses that loop must pass and those with a way round."""
         out = []
         for load in self.circuit.powered():
             amps = self.circuit.solve(peak=False, only=load).amps
             guards = [f for f in self.harness.of_type(Fuse) if self._through(f, amps) > 1e-9]
-            out += [(w, guards) for w in self.harness.wires if abs(amps[w.name]) > 1e-9]
+            opened = {f: Circuit(self.harness, opened=frozenset({f.name})) for f in guards}
+            spare = {f: c.solve(peak=False, only=load).amps for f, c in opened.items() if c.supply_for(load)}
+            for w in (w for w in self.harness.wires if abs(amps[w.name]) > 1e-9):
+                # a fuse with a way round it still guards a wire that only it feeds
+                shared = [f for f, without in spare.items() if abs(without[w.name]) > 1e-9]
+                out.append((w, [f for f in guards if f not in shared], shared))
         return out

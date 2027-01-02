@@ -22,7 +22,7 @@ h = Harness("bot",
 | W001-W005 | every load is wired both ways and the right way round; no short; the file loads; no series supplies |
 | W010-W012 | voltage at each load with every peak at once; supply current |
 | W020-W022 | wire current against the derated rating; connector contact rating |
-| W030-W033 | fuse blows in use, is too big for its wire, is bypassed; unfused wires |
+| W030-W034 | fuse blows in use, is too big for its wire, is bypassed; unfused wires |
 | W040-W042 | ngspice solves the same circuit and must agree within 1 mV |
 | W050-W054 | wires across joints: long enough in every sampled pose, bend radius, wires with no path |
 
