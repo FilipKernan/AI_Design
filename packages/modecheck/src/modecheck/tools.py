@@ -25,7 +25,8 @@ def _program(name: str, variable: str) -> str:
 def _run(args: list[str], folder: Path) -> str:
     done = subprocess.run(args, cwd=folder, capture_output=True, text=True, timeout=TIMEOUT)
     if done.returncode:
-        tail = (done.stdout + done.stderr).strip().splitlines()[-3:]
+        said = (done.stdout + done.stderr).strip().splitlines()
+        tail = [line for line in said if "error" in line.lower()][:3] or said[-3:]
         raise RuntimeError(f"{Path(args[0]).name} failed: {' '.join(tail) or done.returncode}")
     return done.stdout
 
@@ -50,8 +51,10 @@ def _write_part(part, folder: Path) -> str:
     if not part.is_watertight:
         raise RuntimeError("the part is not watertight, so it has no inside to mesh")
     part.export(folder / "part.stl")
-    (folder / "part.geo").write_text('Merge "part.stl";\nClassifySurfaces{40*Pi/180, 1, 0, Pi};\n'
-                                     "CreateGeometry;\nSurface Loop(1) = Surface{:};\nVolume(1) = {1};\n")
+    (folder / "part.geo").write_text('Merge "part.stl";\nClassifySurfaces{40*Pi/180, 1, 1, Pi};\n'
+                                     "CreateGeometry;\nSurface Loop(1) = Surface{:};\nVolume(1) = {1};\n"
+                                     # Bent edges can turn an element inside out, and a mesh file is faceted anyway.
+                                     "Mesh.SecondOrderLinear = 1;\n")
     return "part.geo"
 
 

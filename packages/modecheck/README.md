@@ -23,7 +23,8 @@ study = Study("mount", part="mount.step",
 `modecheck mount.py` checks every study in the file (`--json` for data). `modecheck-mcp` has `check_vibration`.
 
 - A mode within 20% of a motor's turning speed or twice it fails (`V001`). Change `harmonics` or `margin`.
-- The part is solved on two meshes. If a frequency moves over 5% between them, the answer is unknown (`V002`).
+- The part is solved on two meshes. If a frequency moves over 5% between them, or the finer mesh has not much more to it, the answer is
+  unknown (`V002`). `size` is brought down to the part's smallest dimension if it is larger.
 - Stiffness comes from PolyLite PETG's data sheet (2117 MPa). For other filaments give `modulus`.
 
 | Code | Means |
@@ -33,6 +34,7 @@ study = Study("mount", part="mount.step",
 | `V002` | the mesh is too coarse (unknown) |
 | `V003` | not enough modes to reach the motors' speeds (unknown) |
 | `V004` | it couldn't be solved, such as a missing program or a box that misses the part (unknown) |
+| `V005` | no motor was given (unknown) |
 
 ## Limits
 

@@ -7,7 +7,6 @@ on the robot.
 from __future__ import annotations
 
 import math
-import subprocess
 from dataclasses import dataclass
 
 import numpy as np
@@ -22,6 +21,7 @@ POISSON = 0.38   # an assumed value for PETG; frequencies change little with it
 MARGIN = 0.2     # a mode within this share of a driving frequency counts as resonance; a common rule of thumb
 CONVERGED = 0.05  # the most a frequency may move on a finer mesh
 REFINE = 1.5
+FINER = 1.5  # the fine mesh needs at least this many times the elements to say anything
 MOST_MODES = 60
 
 
@@ -90,6 +90,9 @@ class Study:
             raise ValueError(f"{self.name!r} can't be a study name; use letters, digits, - and _")
         if not self.held:
             raise ValueError(f"{self.name}: say where the part is held, or it has nothing to ring against")
+        for field, kind in (("held", Box), ("motors", Motor), ("masses", Mass)):
+            if not all(isinstance(item, kind) for item in getattr(self, field)):
+                raise ValueError(f"{self.name}: `{field}` takes {kind.__name__} objects")
         _positive(self.name, size=self.size)
         if not (0 <= self.margin < 1 and self.modes >= 1 and 0 <= self.poisson < 0.5):
             raise ValueError(f"{self.name}: margin is 0 to 1, modes 1 or more and poisson 0 to 0.5")
@@ -115,8 +118,12 @@ class Study:
 class Solver:
     """Frequencies from Gmsh and CalculiX."""
 
-    def frequencies(self, study: Study, size: float, modes: int) -> list[float]:
+    def frequencies(self, study: Study, size: float, modes: int) -> tuple[list[float], int]:
+        """Hz, and how many elements they were solved with."""
         points, tets = tools.mesh(study.part, size)
+        smallest = float(np.ptp(points, axis=0).min())
+        if study.size > smallest:  # elements bigger than the part is thick can't follow how it bends
+            points, tets = tools.mesh(study.part, size * smallest / study.size)
         held = np.flatnonzero(np.any([box.holds(points) for box in study.held], axis=0))
         spread = points[held] - points[held].mean(axis=0) if len(held) else np.zeros((1, 3))
         if np.linalg.matrix_rank(spread, tol=1e-6) < 2:
@@ -134,7 +141,7 @@ class Solver:
         renumber = np.full(len(points), -1)
         renumber[used] = np.arange(len(used))
         return tools.solve(tools.deck(points[used], renumber[tets], renumber[np.intersect1d(held, used)], densities,
-                                      study.stiffness, study.poisson, modes))
+                                      study.stiffness, study.poisson, modes)), len(tets)
 
 
 @dataclass(frozen=True)
@@ -146,8 +153,8 @@ class Result:
 class _Check:
     method = "static"
 
-    def __init__(self, study, coarse=(), fine=()):
-        self.study, self.coarse, self.fine = study, coarse, fine
+    def __init__(self, study, coarse=(), fine=(), elements=(0, 0)):
+        self.study, self.coarse, self.fine, self.elements = study, coarse, fine, elements
 
     def found(self, code, verdict, message, fix, **values) -> Diagnostic:
         return Diagnostic(code, verdict, message, method=self.method, source=self.study.name, fix=fix, **values)
@@ -162,6 +169,11 @@ class MeshCheck(_Check):
     name = "mesh fine enough"
 
     def run(self):
+        few, many = self.elements
+        if many < FINER * few:
+            return [self.found("V002", Verdict.UNKNOWN, f"the finer mesh has {many} elements against {few}, too "
+                               "alike to show the answer has settled", "make `size` smaller", value=many,
+                               limit=FINER * few)]
         moved = [abs(c - f) / f for c, f in zip(self.coarse, self.fine)]
         if not moved or max(moved) <= CONVERGED:
             return []
@@ -185,6 +197,9 @@ class ResonanceCheck(_Check):
     name = "resonance"
 
     def run(self):
+        if not self.study.motors:
+            return [self.found("V005", Verdict.UNKNOWN, "no motor was given, so there is nothing to check the modes "
+                               "against", "add a Motor with its speed")]
         first = ", ".join(f"{f:.4g}" for f in self.fine[:4])
         self.name = f"resonance: modes at {first} Hz"  # the name is all a pass carries
         out = []
@@ -215,14 +230,14 @@ def analyze(study: Study, solver=None) -> Result:
     try:
         modes = study.modes
         while True:
-            fine = solver.frequencies(study, study.size / REFINE, modes)
+            fine, many = solver.frequencies(study, study.size / REFINE, modes)
             if not fine or fine[-1] >= _top(study) or modes >= MOST_MODES or len(fine) < modes:
                 break
             modes = min(modes * 2, MOST_MODES)
-        coarse = solver.frequencies(study, study.size, modes)
+        coarse, few = solver.frequencies(study, study.size, modes)
         if not fine or not all(map(math.isfinite, [*fine, *coarse])):
             raise RuntimeError("the solver gave no usable frequencies")
-    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as e:
+    except Exception as e:  # whatever stopped it, nothing was decided
         return Result((), run_checks(study.name, [_Failed(study, e)]))
-    checks = [MeshCheck(study, coarse, fine), ModesCheck(study, coarse, fine), ResonanceCheck(study, coarse, fine)]
+    checks = [kind(study, coarse, fine, (few, many)) for kind in (MeshCheck, ModesCheck, ResonanceCheck)]
     return Result(tuple(fine), run_checks(study.name, checks))
